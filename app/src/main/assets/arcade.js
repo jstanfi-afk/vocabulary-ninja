@@ -144,10 +144,21 @@ function runArcade(game, questions, ui, done) {
       context.fillStyle = color;
       context.fillRect(x, y, w, h);
     },
-    disk(x, y, radius, color) {
+    disk(x, y, radius, color, glossy = false) {
       context.beginPath();
       context.arc(x, y, radius, 0, 2 * Math.PI);
-      context.fillStyle = color;
+      if (glossy) {
+        const highlight = context.createRadialGradient(
+          x - radius * .43, y - radius * .48, 0, x, y, radius
+        );
+        highlight.addColorStop(0, '#fff');
+        highlight.addColorStop(.53, color);
+        highlight.addColorStop(.84, color);
+        highlight.addColorStop(1, '#a879ff');
+        context.fillStyle = highlight;
+      } else {
+        context.fillStyle = color;
+      }
       context.fill();
     },
     text(text, x, y, size = 24, color = '#101322') {
@@ -230,7 +241,7 @@ function invaders({ random, down, answer, hit, paint, sound }) {
   let cooldown = 0;
   let enemyCooldown = .65;
   const phase = random() * Math.PI * 2;
-  const targets = colors.map((color, index) => ({ x: lane(index), y: 85, color }));
+  const targets = bubbleColors.map((color, index) => ({ x: lane(index), y: 85, color }));
   let lasers = [];
   let enemyShots = [];
   return {
@@ -289,9 +300,11 @@ function invaders({ random, down, answer, hit, paint, sound }) {
   }
 }
 
+const bubbleColors = ['#ff4cac', '#24d9ff', '#b8f438', '#ffe34d'];
+
 function bubbles({ random, answer, hit, paint }) {
   const phase = random() * 6.28;
-  const targets = colors.map((color, index) => ({ color, x: lane(index), y: 0 }));
+  const targets = bubbleColors.map((color, index) => ({ color, x: lane(index), y: 0 }));
   let spikeX = 0;
   let spikeY = 220;
   return {
@@ -316,8 +329,7 @@ function bubbles({ random, answer, hit, paint }) {
       paint.disk(spikeX, spikeY, 30, '#dc5072');
       paint.text('✕', spikeX, spikeY, 27, '#fff');
       targets.forEach((target, index) => {
-        paint.disk(target.x, target.y, 42, target.color);
-        paint.disk(target.x - 13, target.y - 15, 6, '#fff');
+        paint.disk(target.x, target.y, 42, target.color, true);
         paint.text(index + 1, target.x, target.y, 30);
       });
     }
