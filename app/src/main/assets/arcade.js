@@ -1,12 +1,12 @@
 'use strict';
 
 const arcadeGames = [
-  { name: 'Word Invaders', instructions: 'Move your ship and fire at the numbered invader matching the clue. Dodge falling enemy shots.', build: invaders },
-  { name: 'Bubble Pop', instructions: 'Tap the correct numbered bubble as it drifts. Spikes cost points. On a keyboard, use the number keys 1–4.', build: bubbles },
-  { name: 'Word Maze', instructions: 'Guide the ninja through the corridors to the correct numbered exit. Avoid the roaming sentries.', build: maze },
+  { name: 'Word Invaders', instructions: 'Move your ship and fire at the invader carrying the word that matches the clue. Dodge falling enemy shots.', build: invaders },
+  { name: 'Bubble Pop', instructions: 'Tap the bubble with the matching word. Spikes cost points. Use keys 1–4 to pop bubbles from left to right.', build: bubbles },
+  { name: 'Word Maze', instructions: 'Guide the ninja through the corridors to the exit marked with the matching word. Avoid the roaming sentries.', build: maze },
   { name: 'Falling Spelling Blocks', instructions: 'Move the falling letter block over the missing letter’s column, then drop it to complete the word.', build: blocks },
-  { name: 'Ninja Crossing', instructions: 'Cross the traffic lanes and reach the numbered gate for the correct word. Dodge the carts.', build: crossing },
-  { name: 'Ninja Boss Battle', instructions: 'Dodge the boss’s attacks. Move to the correct rune and strike twice to break its shield.', build: boss }
+  { name: 'Ninja Crossing', instructions: 'Cross the traffic lanes and reach the gate marked with the matching word. Dodge the carts.', build: crossing },
+  { name: 'Ninja Boss Battle', instructions: 'Dodge the boss’s attacks. Move to the rune marked with the matching word and strike twice to break its shield.', build: boss }
 ];
 
 const width = 720;
@@ -161,12 +161,12 @@ function runArcade(game, questions, ui, done) {
       }
       context.fill();
     },
-    text(text, x, y, size = 24, color = '#101322') {
+    text(text, x, y, size = 24, color = '#101322', maxWidth = width) {
       context.fillStyle = color;
       context.textAlign = 'center';
       context.textBaseline = 'middle';
       context.font = 'bold ' + size + 'px system-ui,sans-serif';
-      context.fillText(text, x, y);
+      context.fillText(text, x, y, maxWidth);
     },
     ninja(x, y, armor = colors[0]) {
       paint.box(x - 15, y - 13, 30, 27, armor);
@@ -236,12 +236,12 @@ function horizontal(down, x, dt, speed = 325) {
   return clamp(x + (Number(down('Right')) - Number(down('Left'))) * dt * speed, 20, width - 20);
 }
 
-function invaders({ random, down, answer, hit, paint, sound }) {
+function invaders({ question, random, down, answer, hit, paint, sound }) {
   let x = width / 2;
   let cooldown = 0;
   let enemyCooldown = .65;
   const phase = random() * Math.PI * 2;
-  const targets = bubbleColors.map((color, index) => ({ x: lane(index), y: 85, color }));
+  const targets = colors.map((color, index) => ({ x: lane(index), y: 85, color }));
   let lasers = [];
   let enemyShots = [];
   return {
@@ -285,7 +285,7 @@ function invaders({ random, down, answer, hit, paint, sound }) {
       targets.forEach((target, index) => {
         paint.box(target.x - 33, target.y - 18, 66, 36, target.color);
         paint.box(target.x - 23, target.y + 18, 46, 7, target.color);
-        paint.text(index + 1, target.x, target.y);
+        paint.text(question.options[index], target.x, target.y, 17, '#101322', 60);
       });
       lasers.forEach(shot => paint.box(shot.x - 2, shot.y, 4, 14, '#fff'));
       enemyShots.forEach(shot => paint.box(shot.x - 3, shot.y, 6, 13, '#ff667c'));
@@ -302,7 +302,7 @@ function invaders({ random, down, answer, hit, paint, sound }) {
 
 const bubbleColors = ['#ff4cac', '#24d9ff', '#b8f438', '#ffe34d'];
 
-function bubbles({ random, answer, hit, paint }) {
+function bubbles({ question, random, answer, hit, paint }) {
   const phase = random() * 6.28;
   const targets = bubbleColors.map((color, index) => ({ color, x: lane(index), y: 0 }));
   let spikeX = 0;
@@ -330,13 +330,13 @@ function bubbles({ random, answer, hit, paint }) {
       paint.text('✕', spikeX, spikeY, 27, '#fff');
       targets.forEach((target, index) => {
         paint.disk(target.x, target.y, 42, target.color, true);
-        paint.text(index + 1, target.x, target.y, 30);
+        paint.text(question.options[index], target.x, target.y, 19, '#101322', 73);
       });
     }
   };
 }
 
-function maze({ down, answer, hit, paint }) {
+function maze({ question, down, answer, hit, paint }) {
   const map = [
     '#########', '#1.2.3.4#', '#.#.#.#.#', '#.......#',
     '###.#.###', '#.......#', '#.##.##.#', '#...S...#', '#########'
@@ -377,7 +377,10 @@ function maze({ down, answer, hit, paint }) {
         if (cell === '#') paint.box(px + 2, py + 2, size - 4, size - 4, '#344b88');
         else if (/^[1-4]$/.test(cell)) {
           paint.box(px + 3, py + 3, size - 6, size - 6, colors[Number(cell) - 1]);
-          paint.text(cell, px + size / 2, py + size / 2, 23);
+          const labelX = px + size / 2;
+          const color = colors[Number(cell) - 1];
+          paint.box(labelX - 41, py - 21, 82, 22, color);
+          paint.text(question.options[Number(cell) - 1], labelX, py - 10, 16, '#101322', 74);
         } else paint.disk(px + size / 2, py + size / 2, 3, '#a6bad8');
       }));
       for (const offset of [0, 5]) {
@@ -454,7 +457,7 @@ function blocks({ question, random, down, answer, paint }) {
   }
 }
 
-function crossing({ random, down, answer, hit, paint }) {
+function crossing({ question, random, down, answer, hit, paint }) {
   const lanes = [112, 174, 236, 298];
   const offsets = lanes.map(() => random() * width);
   let x = width / 2;
@@ -487,7 +490,7 @@ function crossing({ random, down, answer, hit, paint }) {
     draw(age) {
       colors.forEach((color, index) => {
         paint.box(lane(index) - 63, 19, 126, 49, color);
-        paint.text(index + 1, lane(index), 44);
+        paint.text(question.options[index], lane(index), 44, 20, '#101322', 114);
       });
       lanes.forEach((at, index) => {
         paint.box(0, at - 27, width, 54, '#29304c');
@@ -558,7 +561,7 @@ function boss({ random, question, down, answer, hit, paint, sound }) {
       for (let i = 0; i < 2; i++) paint.box(bossX - 43 + i * 45, 23, 39, 7, i < shield ? '#ff819c' : '#4c4160');
       colors.forEach((color, index) => {
         paint.box(lane(index) - 56, 409, 112, 20, color);
-        paint.text(index + 1, lane(index), 418, 18);
+        paint.text(question.options[index], lane(index), 418, 16, '#101322', 102);
       });
       for (const attack of attacks) paint.disk(attack.x, attack.y, 12, '#ff7d66');
       if (beam > 0) paint.box(x - 2, 140, 4, 220, '#d6ffff');
