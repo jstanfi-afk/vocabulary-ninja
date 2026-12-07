@@ -80,7 +80,7 @@ function restoreState(snapshot) {
     if (!meet || !Number.isInteger(meet.unit) || !units[meet.unit] ||
         !Number.isInteger(meet.game) || !arcadeGames[meet.game] || !Number.isInteger(meet.seed) ||
         !Array.isArray(meet.names) || new Set(meet.names).size !== meet.names.length ||
-        meet.names.some(name => !Object.hasOwn(snapshot.profiles, name)) ||
+        meet.names.some(name => !Object.prototype.hasOwnProperty.call(snapshot.profiles, name)) ||
         !Array.isArray(meet.results) || meet.results.length > meet.names.length ||
         meet.results.some((result, index) => !result || result.name !== meet.names[index] ||
           !Number.isFinite(result.points) || !Number.isFinite(result.ms))) {
@@ -145,7 +145,7 @@ function shuffle(values, random = Math.random) {
 function tone(kind) {
   if (muted) return;
   try {
-    audio ||= new (window.AudioContext || window.webkitAudioContext)();
+    if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
     if (audio.state === 'suspended') audio.resume().catch(() => {});
     const patterns = { start: [392, 587, 784], correct: [660, 880], wrong: [220, 147], fire: [260], hit: [95], win: [523, 659, 784, 1047] };
     patterns[kind].forEach((frequency, index) => {
@@ -254,7 +254,7 @@ function spellingTraps(word) {
   traps.add(word + 'e');
   traps.add(word[0] + word);
   traps.add(word.slice(0, -1).trim());
-  traps.add(word + word.at(-1));
+  traps.add(word + word[word.length - 1]);
   return [...traps].filter(value => value && value !== word);
 }
 
