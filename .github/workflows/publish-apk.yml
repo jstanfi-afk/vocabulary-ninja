@@ -1,0 +1,28 @@
+name: Publish Vocabulary Ninja 3.0.1
+on:
+  push:
+    branches: [distribution/v3.0.1]
+    paths: [VocabularyNinja.apk]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Verify and publish the signed APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose VocabularyNinja.apk
+          if gh release view v3.0.1 >/dev/null 2>&1; then
+            gh release upload v3.0.1 VocabularyNinja.apk
+            gh release edit v3.0.1 --draft=false --latest
+          else
+            gh release create v3.0.1 VocabularyNinja.apk --target "$(git rev-parse HEAD^)" \
+              --title 'Vocabulary Ninja 3.0.1' --notes-file RELEASE.md --latest
+          fi

@@ -1,0 +1,30 @@
+name: Verify signed APK on Android
+on:
+  push:
+    branches: [distribution/v3.0.1]
+    paths: [.github/workflows/verify-apk.yml, tools/verify-device.py, VocabularyNinja.apk]
+
+permissions:
+  contents: read
+
+jobs:
+  android-tablet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable hardware acceleration for the test emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -skin 900x1440 -dpi-device 160
+          disable-animations: true
+          script: |
+            curl -fLsS https://github.com/jstanfi-afk/vocabulary-ninja/releases/download/v3.0/VocabularyNinja.apk -o /tmp/vn-initial.apk
+            python3 tools/verify-device.py /tmp/vn-initial.apk VocabularyNinja.apk
