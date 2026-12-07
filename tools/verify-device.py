@@ -32,7 +32,8 @@ def find(text):
         try:
             current = nodes()
             recent = [n.get('text') for n in current if n.get('text')]
-            match = next((n for n in current if n.get('text') == text), None)
+            match = next((n for n in current
+                          if text in (n.get('text'), n.get('content-desc'))), None)
             if match is not None:
                 return match
         except (RuntimeError, subprocess.TimeoutExpired, ET.ParseError):
@@ -45,6 +46,17 @@ def tap(text):
     node = find(text)
     x1, y1, x2, y2 = map(int, re.findall(r'\d+', node.get('bounds')))
     run('shell', 'input', 'tap', str((x1 + x2) // 2), str((y1 + y2) // 2))
+
+
+def open_adventure():
+    try:
+        tap('Student adventure')
+    except RuntimeError:
+        # Some WebView accessibility dumps omit the hero action after the intro.
+        tagline = find('Word Up 400 · 16 units · 320 entries')
+        left, _, _, bottom = map(int, re.findall(r'\d+', tagline.get('bounds')))
+        run('shell', 'input', 'tap', str(left + 80), str(bottom + 27))
+    find('Choose a student')
 
 
 for _ in range(12):
@@ -62,7 +74,7 @@ run('shell', 'input', 'keyevent', 'KEYCODE_WAKEUP')
 run('shell', 'wm', 'dismiss-keyguard')
 launch()
 tap('Enter the dojo')
-tap('Student adventure')
+open_adventure()
 field = next(n for n in nodes() if n.get('class') == 'android.widget.EditText')
 x1, y1, x2, y2 = map(int, re.findall(r'\d+', field.get('bounds')))
 run('shell', 'input', 'tap', str((x1 + x2) // 2), str((y1 + y2) // 2))
@@ -83,7 +95,7 @@ print('PASS: landscape rotation preserves the active screen', flush=True)
 print(run('install', '--no-streaming', '-r', sys.argv[2] if len(sys.argv) > 2 else apk), flush=True)
 launch()
 tap('Enter the dojo')
-tap('Student adventure')
+open_adventure()
 tap('TabletSmoke')
 find('TabletSmoke’s adventure')
 print('PASS: signed APK installation preserves the student profile', flush=True)
