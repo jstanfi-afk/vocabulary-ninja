@@ -21,6 +21,24 @@ jobs:
           gradle-version: '8.9'
       - run: node tools/arcade-smoke.cjs
       - run: gradle :app:lintRelease :app:assembleRelease
+      - name: Prepare Android 11 tablet verification
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          gradle :app:assembleDebug
+          python3 -m pip install websocket-client
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify on stock Android 11 WebView
+        if: github.event_name == 'workflow_dispatch'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: default
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -skin 900x1440 -dpi-device 160
+          disable-animations: true
+          script: python3 tools/tablet-smoke.py app/build/outputs/apk/debug/app-debug.apk
       - name: Sign release when a signing key is configured
         env:
           VN_KEY_BASE64: ${{ secrets.VN_KEY_BASE64 }}
@@ -38,19 +56,18 @@ jobs:
             app/build/outputs/apk/release/app-release-unsigned.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose VocabularyNinja.apk
           rm "$RUNNER_TEMP/vocabulary-ninja.p12"
+          curl --fail --location --silent --show-error             https://github.com/jstanfi-afk/vocabulary-ninja/releases/download/v3.0.1/VocabularyNinja.apk             -o "$RUNNER_TEMP/prior.apk"
+          signer() {
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$1" |
+              grep '^Signer #.* certificate SHA-256 digest:'
+          }
+          test -n "$(signer VocabularyNinja.apk)"
+          test "$(signer VocabularyNinja.apk)" = "$(signer "$RUNNER_TEMP/prior.apk")"
       - uses: actions/upload-artifact@v4
         if: ${{ hashFiles('VocabularyNinja.apk') != '' }}
         with:
           name: VocabularyNinja
           path: VocabularyNinja.apk
-      - name: Build a side-by-side preview APK when release signing is unavailable
-        if: ${{ github.event_name == 'workflow_dispatch' && hashFiles('VocabularyNinja.apk') == '' }}
-        run: gradle :app:assembleDebug
-      - uses: actions/upload-artifact@v4
-        if: ${{ hashFiles('app/build/outputs/apk/debug/app-debug.apk') != '' }}
-        with:
-          name: VocabularyNinja-preview
-          path: app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@v4
         if: ${{ hashFiles('VocabularyNinja.apk') == '' }}
         with:

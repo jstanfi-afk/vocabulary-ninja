@@ -85,7 +85,7 @@ const { chromium } = require('playwright');
     await button('Review mistakes').click();
     assert.match(await page.locator('#review').innerText(), /missed/);
     await button('Vocabulary Ninja home').click();
-    await button('아케이드 연습').click();
+    await button('아케이드 연습 →').click();
     await button('Test student').click();
     assert.equal(await page.locator('#gameButtons canvas').count(), 6);
     await button('단어 미로').click();
@@ -94,13 +94,19 @@ const { chromium } = require('playwright');
     await button('연습 시작').click();
     const mazePixel = await page.locator('#arena').evaluate(canvas =>
       Array.from(canvas.getContext('2d').getImageData(20, 40, 1, 1).data));
-    assert.deepEqual(mazePixel, [52, 75, 136, 255]);
+    assert.deepEqual(mazePixel, [41, 36, 86, 255]);
     await button('‹ 뒤로').click();
     await button('버블 팝').click();
     await button('게임 방법 보기').click();
 
     // Drive real animation callbacks with a deterministic clock, preserving the Canvas and input code.
     await page.evaluate(() => {
+      const originalText = CanvasRenderingContext2D.prototype.fillText;
+      window.wordTargets = new Map();
+      CanvasRenderingContext2D.prototype.fillText = function(text, x, y, size) {
+        if (this.canvas.id === 'arena') wordTargets.set(text, { x, y });
+        originalText.call(this, text, x, y, size);
+      };
       let tick;
       let now = performance.now();
       window.requestAnimationFrame = callback => { tick = callback; return 1; };
@@ -117,13 +123,20 @@ const { chromium } = require('playwright');
     async function playBubbles(allCorrect) {
       await page.evaluate(allCorrect => {
         for (let i = 0; i < 10; i++) {
+          wordTargets.clear();
           advanceFrames(2);
-          const prompt = document.getElementById('prompt').textContent;
-          const entry = units[0].words.find(entry => entry[1] === prompt);
-          const choices = [...document.querySelectorAll('#choices div')];
-          const terminal = choices.findIndex(div => div.textContent.slice(4) === entry[0]);
-          const selected = allCorrect ? terminal : (terminal + 1) % 4;
-          window.dispatchEvent(new KeyboardEvent('keydown', { key: String(selected + 1) }));
+          const clue = document.getElementById('prompt').textContent;
+          const entry = units[0].words.find(entry => entry[1] === clue);
+          const word = allCorrect ? entry[0] : [...wordTargets.keys()].find(value => value !== entry[0]);
+          const target = wordTargets.get(word);
+          const canvas = document.getElementById('arena');
+          const rect = canvas.getBoundingClientRect();
+          const scale = Math.min(rect.width / canvas.width, rect.height / canvas.height);
+          canvas.dispatchEvent(new PointerEvent('pointerdown', {
+            pointerType: 'touch',
+            clientX: rect.left + (rect.width - canvas.width * scale) / 2 + target.x * scale,
+            clientY: rect.top + (rect.height - canvas.height * scale) / 2 + target.y * scale
+          }));
           advanceFrames(36);
         }
       }, allCorrect);

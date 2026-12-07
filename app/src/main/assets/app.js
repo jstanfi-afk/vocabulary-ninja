@@ -117,6 +117,7 @@ function screen(markup, parent = home, playing = false) {
   dispose = null;
   document.activeElement?.blur();
   app.classList.toggle('playing', playing);
+  document.body.classList.toggle('arcade-active', playing);
   app.innerHTML = (parent ? '<nav id="nav"></nav>' : '') + markup;
   window.scrollTo(0, 0);
   if (parent) get('nav').append(button('‹ 뒤로', parent, 'quiet'));
@@ -186,7 +187,7 @@ function home() {
     <div class="grid"><section class="card"><h2>아케이드</h2><p>혼자 연습하거나 친구들과 점수를 겨뤄 보세요.</p><div id="arcades" class="row"></div></section>
     <section class="card"><h2>Teacher dashboard</h2><p>Review student progress, mistakes, and class results.</p><div id="teachers"></div></section></div>`, null);
   get('adventure').append(button('Student adventure', () => chooseProfile(adventure), 'primary'));
-  get('arcades').append(button('아케이드 연습', () => chooseProfile(practiceMenu, true)),
+  get('arcades').append(button('아케이드 연습 →', () => chooseProfile(practiceMenu, true), 'arcade-launch'),
     button('Class competition', classMenu));
   get('teachers').append(button('Open dashboard', dashboard));
 }
@@ -309,7 +310,7 @@ function startLesson(unit, stage, practiceWords) {
       };
       get('answers').append(button('I don’t know', () => mark(''), 'quiet'));
     } else {
-      get('answers').className = 'grid';
+      get('answers').className = 'lesson-options';
       question.options.forEach(value => get('answers').append(button(value, () => mark(value), 'answer')));
     }
     function mark(value) {
@@ -319,7 +320,11 @@ function startLesson(unit, stage, practiceWords) {
       if (ok) correct++;
       else wrong.push(entry[0]);
       tone(ok ? 'correct' : 'wrong');
-      for (const control of get('answers').querySelectorAll('button,input')) control.disabled = true;
+      for (const control of get('answers').querySelectorAll('button,input')) {
+        control.disabled = true;
+        if (normalize(control.textContent) === normalize(question.correct)) control.classList.add('answer-correct');
+        else if (value && normalize(control.textContent) === normalize(value)) control.classList.add('answer-incorrect');
+      }
       get('feedback').textContent = ok ? 'Correct!' : 'Correct answer: ' + question.correct;
       get('feedback').className = 'feedback ' + (ok ? 'mint' : 'bad');
       const last = position + 1 === entries.length;
@@ -416,7 +421,14 @@ function setupArcadePicker() {
     preview.setAttribute('aria-hidden', 'true');
     const title = document.createElement('strong');
     title.textContent = game.name;
-    item.append(preview, title);
+    const mark = document.createElement('span');
+    mark.className = 'game-mark game-mark-' + index;
+    mark.setAttribute('aria-hidden', 'true');
+    mark.textContent = ['✦', '●', '↱', 'Aa', '⇧', '⚡'][index];
+    const wordmark = document.createElement('div');
+    wordmark.className = 'game-wordmark';
+    wordmark.append(mark, title);
+    item.append(wordmark, preview);
     arcadePreview(preview, index);
     return item;
   });
@@ -526,13 +538,14 @@ function playArcade(unit, game, seed, parent, done) {
   tone('start');
   screen(`<div class="arcade-layout"><section><h1>${escapeText(arcadeGames[game].name)}</h1>
     <p id="hud"></p><progress id="timer" max="1" value="1" aria-label="남은 시간"></progress>
-    <p class="game-instructions">${escapeText(arcadeGames[game].instructions)}</p><h2 id="prompt"></h2><div id="choices" class="arcade-choices"></div>
+    ${game === 4 ? '<div id="speeds" class="speeds" aria-label="장애물 속도"><button value="1" aria-pressed="true">FAST</button><button value=".5" aria-pressed="false">SLOW</button></div>' : ''}
+    <h2 id="prompt"></h2>
     <p id="feedback" class="feedback" aria-live="polite"></p></section>
     <section class="arena"><canvas id="arena" width="720" height="432" aria-label="게임 화면"></canvas>
     <div id="controls" class="controls"></div></section></div>`, parent, true);
   dispose = runArcade(game, questions, {
     canvas: get('arena'), controls: get('controls'), hud: get('hud'), timer: get('timer'),
-    prompt: get('prompt'), choices: get('choices'), feedback: get('feedback'), sound: tone
+    prompt: get('prompt'), speeds: get('speeds'), feedback: get('feedback'), sound: tone
   }, result => {
     tone('win');
     done(result);
