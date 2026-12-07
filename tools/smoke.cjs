@@ -1,0 +1,154 @@
+// Run with Playwright installed and CHROMIUM pointing to a Chromium executable.
+const assert = require('node:assert/strict');
+const { readFile } = require('node:fs/promises');
+const { resolve } = require('node:path');
+const { chromium } = require('playwright');
+
+(async () => {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM || '/usr/bin/chromium',
+    args: ['--no-sandbox']
+  });
+  const page = await browser.newPage({ viewport: { width: 800, height: 1150 }, offline: true });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const url = 'https://ninja.test/game.html';
+  await page.route('https://ninja.test/**', async route => {
+    const name = new URL(route.request().url()).pathname.slice(1);
+    const type = { html: 'text/html', js: 'text/javascript', css: 'text/css', webp: 'image/webp' }[name.split('.').at(-1)];
+    await route.fulfill({ contentType: type, body: await readFile(resolve(__dirname, '../app/src/main/assets', name)) });
+  });
+  const button = (label, exact = true) => page.getByRole('button', { name: label, exact });
+  try {
+    await page.goto(url);
+    await page.evaluate(() => {
+      localStorage.setItem('vn2', JSON.stringify({ Legacy: { next: 7, xp: 190, history: [
+        { unit: 0, mode: 'Spelling', score: 17, total: 20, wrong: ['baby'] }
+      ] } }));
+      localStorage.setItem('vn-sound', 'off');
+    });
+    await page.reload();
+    await button('Enter the dojo').click();
+    const snapshot = () => page.evaluate(() => JSON.parse(JSON.stringify(state)));
+    assert.equal((await snapshot()).profiles.Legacy.next, 6);
+    assert.equal((await snapshot()).profiles.Legacy.xp, 190);
+    assert.equal(await page.evaluate(() => units.reduce((n, unit) => n + unit.words.length, 0)), 320);
+
+    await button('Student adventure').click();
+    await page.getByLabel('Student name').fill('Test student');
+    await button('Open student profile').click();
+    assert(await button('2. Spelling recognition').isDisabled());
+    await page.locator('summary').nth(1).click();
+    assert(await page.locator('details').nth(1).locator('button').first().isDisabled());
+    await button('1. Korean → English').first().click();
+    async function answerRound(stage, correctCount) {
+      for (let i = 0; i < 20; i++) {
+        const expected = await page.evaluate(stage => {
+          const text = document.querySelector('.question h1').textContent;
+          const field = [1, 1, 0, 0, 2][stage];
+          const word = units[0].words.find(entry => entry[field] === text);
+          return word[[0, 0, 1, 2, 0][stage]];
+        }, stage);
+        if (stage === 4) {
+          await page.getByLabel('English word').fill(i < correctCount ? expected : 'wrong');
+          await button('Check spelling').click();
+        } else {
+          const options = page.locator('.answer');
+          if (i < correctCount) await button(expected).click();
+          else {
+            const other = (await options.allTextContents()).find(value => value !== expected);
+            await button(other).click();
+          }
+        }
+        await button(i < 19 ? 'Next word' : 'See results').click();
+      }
+    }
+    await answerRound(0, 15);
+    assert.match(await page.locator('main').innerText(), /Below 80%/);
+    assert.equal((await snapshot()).profiles['Test student'].next, 0);
+    await button('Try again').click();
+    await answerRound(0, 16);
+    assert.match(await page.locator('main').innerText(), /Next stage unlocked/);
+    await button('Adventure map').click();
+    for (let stage = 1; stage < 5; stage++) {
+      await button(new RegExp('^' + (stage + 1) + '\\. '), false).first().click();
+      await answerRound(stage, 20);
+      await button('Adventure map').click();
+    }
+    let saved = await snapshot();
+    assert.equal(saved.profiles['Test student'].next, 5);
+    assert.equal(saved.profiles['Test student'].xp, 1110);
+    assert.equal(saved.profiles['Test student'].history[0].wrong.length, 5);
+    assert(!(await page.locator('details').nth(1).locator('button').first().isDisabled()));
+
+    await page.setViewportSize({ width: 1200, height: 720 });
+    await button('Review mistakes').click();
+    assert.match(await page.locator('#review').innerText(), /missed/);
+    await button('Vocabulary Ninja home').click();
+    await button('Individual practice').click();
+    await button('Test student').click();
+    await page.locator('#game').selectOption('1');
+    await button('Continue').click();
+
+    // Drive real animation callbacks with a deterministic clock, preserving the Canvas and input code.
+    await page.evaluate(() => {
+      let tick;
+      let now = performance.now();
+      window.requestAnimationFrame = callback => { tick = callback; return 1; };
+      window.cancelAnimationFrame = () => { tick = null; };
+      window.advanceFrames = count => {
+        while (tick && count-- > 0) {
+          const callback = tick;
+          tick = null;
+          callback(now += 40);
+        }
+      };
+    });
+    await button('Start practice').click();
+    async function playBubbles(allCorrect) {
+      await page.evaluate(allCorrect => {
+        for (let i = 0; i < 10; i++) {
+          advanceFrames(2);
+          const prompt = document.getElementById('prompt').textContent;
+          const entry = units[0].words.find(entry => entry[1] === prompt);
+          const choices = [...document.querySelectorAll('#choices div')];
+          const terminal = choices.findIndex(div => div.textContent.slice(4) === entry[0]);
+          const selected = allCorrect ? terminal : (terminal + 1) % 4;
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: String(selected + 1) }));
+          advanceFrames(36);
+        }
+      }, allCorrect);
+    }
+    await playBubbles(true);
+    assert.match(await page.locator('main').innerText(), /10 of 10 words/);
+    await button('Vocabulary Ninja home').click();
+    await button('Class competition').click();
+    await page.getByLabel('Legacy', { exact: true }).check();
+    await page.getByLabel('Test student', { exact: true }).check();
+    await page.locator('#game').selectOption('1');
+    await button('Set up competition').click();
+    await button('Start turn').click();
+    await playBubbles(false);
+    await button('Next student').click();
+    await button('Start turn').click();
+    await playBubbles(true);
+    await button('Class rankings').click();
+    assert.match(await page.locator('ol li').first().innerText(), /^Test student/);
+    await page.reload();
+    await button('Enter the dojo').click();
+    saved = await snapshot();
+    assert.equal(saved.profiles['Test student'].next, 5);
+    assert.equal(saved.profiles['Test student'].history.length, 8);
+    assert.equal(saved.competitions.length, 1);
+    await button('Open dashboard').click();
+    await page.getByText('Test student · 1/16 units', { exact: false }).click();
+    assert.match(await page.locator('main').innerText(), /Flawless round/);
+    assert.deepEqual(errors, []);
+    console.log('PASS: offline launch, 320 entries, legacy migration, 75% failure and 80% pass, five stages, unit gating, mistakes, practice, class ranking, persistence and teacher dashboard');
+  } finally {
+    await browser.close();
+  }
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

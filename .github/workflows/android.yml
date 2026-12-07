@@ -3,8 +3,10 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+
 permissions:
-  contents: write
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -17,12 +19,27 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle :app:assembleDebug
-      - run: cp app/build/outputs/apk/debug/app-debug.apk VocabularyNinja.apk
+      - run: node tools/arcade-smoke.cjs
+      - run: gradle :app:lintRelease :app:assembleRelease
+      - name: Sign release when a signing key is configured
+        env:
+          VN_KEY_BASE64: ${{ secrets.VN_KEY_BASE64 }}
+          VN_KEY_PASSWORD: ${{ secrets.VN_KEY_PASSWORD }}
+        run: |
+          if [ -z "$VN_KEY_BASE64" ]; then
+            echo "Signing key unavailable. The unsigned build is still checked."
+            exit 0
+          fi
+          umask 077
+          printf '%s' "$VN_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/vocabulary-ninja.p12"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign \
+            --ks "$RUNNER_TEMP/vocabulary-ninja.p12" --ks-key-alias vocabulary-ninja \
+            --ks-pass env:VN_KEY_PASSWORD --out VocabularyNinja.apk \
+            app/build/outputs/apk/release/app-release-unsigned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose VocabularyNinja.apk
+          rm "$RUNNER_TEMP/vocabulary-ninja.p12"
       - uses: actions/upload-artifact@v4
+        if: ${{ hashFiles('VocabularyNinja.apk') != '' }}
         with:
           name: VocabularyNinja
           path: VocabularyNinja.apk
-      - run: gh release create v2.0 VocabularyNinja.apk --title "Vocabulary Ninja 2.0" --notes "Android tablet edition" || gh release upload v2.0 VocabularyNinja.apk --clobber
-        env:
-          GH_TOKEN: ${{ github.token }}
