@@ -23,6 +23,6 @@ jobs:
         with:
           name: VocabularyNinja
           path: VocabularyNinja.apk
-      - run: gh release create v1.0 VocabularyNinja.apk --title "Vocabulary Ninja 1.0" --notes "Android tablet edition" || gh release upload v1.0 VocabularyNinja.apk --clobber
+      - run: gh release create v2.0 VocabularyNinja.apk --title "Vocabulary Ninja 2.0" --notes "Android tablet edition" || gh release upload v2.0 VocabularyNinja.apk --clobber
         env:
           GH_TOKEN: ${{ github.token }}
