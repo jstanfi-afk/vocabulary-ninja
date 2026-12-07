@@ -8,7 +8,7 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix '.preview'
+            applicationIdSuffix '.preview.words'
         }
     }
 

@@ -40,7 +40,7 @@ function fixture(game, expected = 2, random = Math.random) {
   game.held.add('Fire');
   for (let i = 0; i < 100 && !game.answers.length; i++) {
     game.frame();
-    game.board.tap(game.labels.get('3').x, 395);
+    game.board.tap(game.labels.get('garden').x, 395);
   }
   assert.equal(game.answers[0], 2);
   assert(game.sounds.includes('fire'));
@@ -51,7 +51,7 @@ function fixture(game, expected = 2, random = Math.random) {
   const spike = game.disks.find(disk => disk.radius === 30);
   game.board.tap(spike.x, spike.y);
   assert.equal(game.hits(), 1);
-  const bubble = game.labels.get('3');
+  const bubble = game.labels.get('garden');
   game.board.tap(bubble.x, bubble.y);
   assert.deepEqual(game.answers, [2]);
 }
@@ -94,5 +94,12 @@ function fixture(game, expected = 2, random = Math.random) {
   game.frame(.24);
   game.board.action('Strike');
   assert.deepEqual(game.answers, [2]);
+}
+for (const index of [0, 1, 2, 4, 5]) {
+  const game = fixture(index);
+  game.frame();
+  for (const word of ['desk', 'door', 'garden', 'hall']) {
+    assert(game.labels.has(word), games[index].name + ' should draw ' + word);
+  }
 }
 console.log('PASS: gameplay paths for invaders, bubbles, maze, falling blocks, crossing and boss battle');
