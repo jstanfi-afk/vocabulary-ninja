@@ -2,6 +2,7 @@
 import argparse
 import io
 import json
+import shlex
 import subprocess
 import tarfile
 import tempfile
@@ -29,10 +30,8 @@ def decode(value):
 def export_progress(adb):
     subprocess.run([*adb, "shell", "am", "force-stop", PACKAGE], check=True)
     for database_path in LEVELDB_PATHS:
-        copy = subprocess.run(
-            [*adb, "exec-out", "run-as", PACKAGE, "tar", "-cf", "-", "-C", database_path, "."],
-            capture_output=True,
-        )
+        command = f"run-as {PACKAGE} tar -cf - -C {shlex.quote(database_path)} ."
+        copy = subprocess.run([*adb, "exec-out", command], capture_output=True)
         if copy.returncode == 0 and tarfile.is_tarfile(io.BytesIO(copy.stdout)):
             archive = copy.stdout
             break
