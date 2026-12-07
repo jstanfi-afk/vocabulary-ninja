@@ -48,7 +48,8 @@ def tap(text):
 
 
 for _ in range(12):
-    if run('shell', 'getprop', 'sys.boot_completed', check=False) == '1':
+    if (run('shell', 'getprop', 'sys.boot_completed', check=False) == '1' and
+            'Service window: found' in run('shell', 'service', 'check', 'window', check=False)):
         break
     time.sleep(3)
 else:

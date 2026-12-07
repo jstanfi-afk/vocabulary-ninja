@@ -20,12 +20,9 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 30
+          api-level: 35
           target: default
           arch: x86_64
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -skin 900x1440 -dpi-device 160
           disable-animations: true
-          script: |
-            adb shell wm size 900x1440
-            adb shell wm density 160
-            python3 tools/verify-device.py
+          script: python3 tools/verify-device.py
