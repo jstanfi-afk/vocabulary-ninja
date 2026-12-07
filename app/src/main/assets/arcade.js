@@ -53,13 +53,13 @@ function runArcade(game, questions, ui, done) {
       answer: select, hit, sound: ui.sound, paint
     });
     ui.prompt.textContent = board.prompt || question.entry[1];
-    ui.choices.replaceChildren();
+    ui.choices.textContent = '';
     (board.options || question.options).forEach((value, i) => {
       const choice = document.createElement('div');
       choice.textContent = (i + 1) + ' · ' + value;
       ui.choices.append(choice);
     });
-    ui.controls.replaceChildren();
+    ui.controls.textContent = '';
     board.controls.forEach(action => {
       const button = document.createElement('button');
       const bubbleIndex = /^[1-4]$/.test(action) ? Number(action) - 1 : null;
