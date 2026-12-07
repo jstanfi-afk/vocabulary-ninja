@@ -1,8 +1,10 @@
 """Exercise the offline app in the stock WebView on an Android 11 tablet."""
 import json
+import re
 import subprocess
 import sys
 import time
+import xml.etree.ElementTree as ET
 from urllib.request import urlopen
 
 from websocket import create_connection
@@ -44,6 +46,7 @@ class WebView:
     def __init__(self):
         self.ws = launch()
         self.sequence = 0
+        self.offset = None
 
     def call(self, method, **params):
         self.sequence += 1
@@ -73,8 +76,20 @@ class WebView:
         }})()""")
         if centers is None:
             raise RuntimeError(f'Missing button {text}')
-        self.call('Input.dispatchTouchEvent', type='touchStart', touchPoints=[centers])
-        self.call('Input.dispatchTouchEvent', type='touchEnd', touchPoints=[])
+        if self.offset is None:
+            def webview_origin():
+                adb('shell', 'uiautomator', 'dump', '/sdcard/ninja-smoke.xml')
+                xml = ET.fromstring(adb('exec-out', 'cat', '/sdcard/ninja-smoke.xml'))
+                for item in xml.iter('node'):
+                    if item.get('class') == 'android.webkit.WebView':
+                        return tuple(map(int, re.findall(r'\d+', item.get('bounds'))[:2]))
+                return None
+
+            self.offset = retry(webview_origin, 'WebView bounds')
+        scale = self.js('devicePixelRatio')
+        x = round(self.offset[0] + centers['x'] * scale)
+        y = round(self.offset[1] + centers['y'] * scale)
+        adb('shell', 'input', 'tap', str(x), str(y))
 
 
 print(adb('shell', 'dumpsys', 'webviewupdate').splitlines()[1], flush=True)
@@ -95,6 +110,7 @@ assert len(games) == 6
 for rotation in ('0', '1'):
     adb('shell', 'settings', 'put', 'system', 'user_rotation', rotation)
     retry(lambda: app.js('innerWidth > innerHeight') == (rotation == '1'), 'tablet rotation')
+    app.offset = None
     for index, name in enumerate(games):
         app.tap(name)
         app.tap('게임 방법 보기')
