@@ -28,7 +28,7 @@ const { chromium } = require('playwright');
       localStorage.setItem('vn-sound', 'off');
     });
     await page.reload();
-    await button('Enter the dojo').click();
+    await button('모험 시작').click();
     const snapshot = () => page.evaluate(() => JSON.parse(JSON.stringify(state)));
     assert.equal((await snapshot()).profiles.Legacy.next, 6);
     assert.equal((await snapshot()).profiles.Legacy.xp, 190);
@@ -85,13 +85,28 @@ const { chromium } = require('playwright');
     await button('Review mistakes').click();
     assert.match(await page.locator('#review').innerText(), /missed/);
     await button('Vocabulary Ninja home').click();
-    await button('Individual practice').click();
+    await button('아케이드 연습 →').click();
     await button('Test student').click();
-    await page.locator('#game').selectOption('1');
-    await button('Continue').click();
+    assert.equal(await page.locator('#gameButtons canvas').count(), 6);
+    await button('단어 미로').click();
+    await button('게임 방법 보기').click();
+    assert.match(await page.locator('.arcade-ready').innerText(), /화살표/);
+    await button('연습 시작').click();
+    const mazePixel = await page.locator('#arena').evaluate(canvas =>
+      Array.from(canvas.getContext('2d').getImageData(20, 40, 1, 1).data));
+    assert.deepEqual(mazePixel, [41, 36, 86, 255]);
+    await button('‹ 뒤로').click();
+    await button('버블 팝').click();
+    await button('게임 방법 보기').click();
 
     // Drive real animation callbacks with a deterministic clock, preserving the Canvas and input code.
     await page.evaluate(() => {
+      const originalText = CanvasRenderingContext2D.prototype.fillText;
+      window.wordTargets = new Map();
+      CanvasRenderingContext2D.prototype.fillText = function(text, x, y, size) {
+        if (this.canvas.id === 'arena') wordTargets.set(text, { x, y });
+        originalText.call(this, text, x, y, size);
+      };
       let tick;
       let now = performance.now();
       window.requestAnimationFrame = callback => { tick = callback; return 1; };
@@ -104,28 +119,35 @@ const { chromium } = require('playwright');
         }
       };
     });
-    await button('Start practice').click();
+    await button('연습 시작').click();
     async function playBubbles(allCorrect) {
       await page.evaluate(allCorrect => {
         for (let i = 0; i < 10; i++) {
+          wordTargets.clear();
           advanceFrames(2);
-          const prompt = document.getElementById('prompt').textContent;
-          const entry = units[0].words.find(entry => entry[1] === prompt);
-          const choices = [...document.querySelectorAll('#choices div')];
-          const terminal = choices.findIndex(div => div.textContent.slice(4) === entry[0]);
-          const selected = allCorrect ? terminal : (terminal + 1) % 4;
-          window.dispatchEvent(new KeyboardEvent('keydown', { key: String(selected + 1) }));
+          const clue = document.getElementById('prompt').textContent;
+          const entry = units[0].words.find(entry => entry[1] === clue);
+          const word = allCorrect ? entry[0] : [...wordTargets.keys()].find(value => value !== entry[0]);
+          const target = wordTargets.get(word);
+          const canvas = document.getElementById('arena');
+          const rect = canvas.getBoundingClientRect();
+          const scale = Math.min(rect.width / canvas.width, rect.height / canvas.height);
+          canvas.dispatchEvent(new PointerEvent('pointerdown', {
+            pointerType: 'touch',
+            clientX: rect.left + (rect.width - canvas.width * scale) / 2 + target.x * scale,
+            clientY: rect.top + (rect.height - canvas.height * scale) / 2 + target.y * scale
+          }));
           advanceFrames(36);
         }
       }, allCorrect);
     }
     await playBubbles(true);
-    assert.match(await page.locator('main').innerText(), /10 of 10 words/);
+    assert.match(await page.locator('main').innerText(), /10개 중 10개 정답/);
     await button('Vocabulary Ninja home').click();
     await button('Class competition').click();
     await page.getByLabel('Legacy', { exact: true }).check();
     await page.getByLabel('Test student', { exact: true }).check();
-    await page.locator('#game').selectOption('1');
+    await button('버블 팝').click();
     await button('Set up competition').click();
     await button('Start turn').click();
     await playBubbles(false);
@@ -135,7 +157,7 @@ const { chromium } = require('playwright');
     await button('Class rankings').click();
     assert.match(await page.locator('ol li').first().innerText(), /^Test student/);
     await page.reload();
-    await button('Enter the dojo').click();
+    await button('모험 시작').click();
     saved = await snapshot();
     assert.equal(saved.profiles['Test student'].next, 5);
     assert.equal(saved.profiles['Test student'].history.length, 8);

@@ -1,27 +1,77 @@
 'use strict';
 
 const arcadeGames = [
-  { name: 'Word Invaders', instructions: 'Move your ship and fire at the numbered invader matching the clue. Dodge falling enemy shots.', build: invaders },
-  { name: 'Bubble Pop', instructions: 'Tap the correct numbered bubble as it drifts. Spikes cost points. On a keyboard, use the number keys 1–4.', build: bubbles },
-  { name: 'Word Maze', instructions: 'Guide the ninja through the corridors to the correct numbered exit. Avoid the roaming sentries.', build: maze },
-  { name: 'Falling Spelling Blocks', instructions: 'Move the falling letter block over the missing letter’s column, then drop it to complete the word.', build: blocks },
-  { name: 'Ninja Crossing', instructions: 'Cross the traffic lanes and reach the numbered gate for the correct word. Dodge the carts.', build: crossing },
-  { name: 'Ninja Boss Battle', instructions: 'Dodge the boss’s attacks. Move to the correct rune and strike twice to break its shield.', build: boss }
+  { name: '단어 침공', instructions: '좌우로 이동하고 발사 버튼으로 뜻에 맞는 단어가 적힌 우주선을 맞히세요. 적의 탄에 맞으면 3초가 줄어요.', build: invaders },
+  { name: '버블 팝', instructions: '뜻에 맞는 영어 단어가 들어 있는 버블을 터치하세요. 반짝이는 버블을 찾아 터뜨려 보세요.', build: bubbles },
+  { name: '단어 미로', instructions: '화살표로 닌자를 움직이세요. 뜻에 맞는 단어가 적힌 길을 따라 출구까지 가세요. 막다른 길에서는 돌아오세요.', build: maze },
+  { name: '철자 블록', instructions: '좌우 화살표로 다음 글자 위로 이동한 뒤 내려놓기 버튼을 눌러 처음부터 순서대로 철자를 완성하세요. 키보드는 스페이스바로 내려놓아요.', build: blocks },
+  { name: '닌자 건너기', instructions: '화살표로 차를 피해 길을 건너세요. 뜻에 맞는 단어가 적힌 블록으로 들어가세요.', build: crossing },
+  { name: '닌자 보스전', instructions: '좌우로 움직여 보스의 탄을 피하세요. 보스가 길을 비우면 뒤에 있는 정답 단어에 발사하세요. 정답을 맞히면 승리하고, 피격 시 남은 시간이 3초 줄어요.', build: boss }
 ];
 
 const width = 720;
 const height = 432;
 const colors = ['#8ff3cb', '#ffdc88', '#8ddaff', '#ffa7cf'];
-const movement = { Left: '←', Right: '→', Up: '↑', Down: '↓', Fire: 'Fire', Drop: 'Drop', Strike: 'Strike' };
+const movement = { Left: '←', Right: '→', Up: '↑', Down: '↓', Fire: '발사', Drop: '내려놓기' };
 const clamp = (value, low, high) => Math.max(low, Math.min(value, high));
 const distance = (x, y, otherX, otherY) => Math.hypot(x - otherX, y - otherY);
 const wrap = (position, range) => ((position % range) + range) % range;
 const lane = index => 105 + index * 170;
 const nearest = x => clamp(Math.round((x - lane(0)) / 170), 0, 3);
 
+function arcadePreview(canvas, game) {
+  const paint = canvasPaint(canvas.getContext('2d'));
+  const question = { entry: ['garden', '정원'], options: ['desk', 'door', 'garden', 'hall'], answer: 2 };
+  const board = arcadeGames[game].build({
+    question, random: randomFrom(172), down: () => false,
+    answer() {}, hit() {}, sound() {}, paint
+  });
+  paint.box(0, 0, width, height, '#0b1026');
+  board.update(.04, 1);
+  board.draw(1);
+}
+
+function canvasPaint(context) {
+  const paint = {
+    box(x, y, w, h, color) {
+      context.fillStyle = color;
+      context.fillRect(x, y, w, h);
+    },
+    gloss(x, y, radius, color) {
+      const light = context.createRadialGradient(x - radius * .36, y - radius * .42, 1, x, y, radius);
+      light.addColorStop(0, '#ffffff');
+      light.addColorStop(.36, color);
+      light.addColorStop(1, '#4d429a');
+      paint.disk(x, y, radius, light);
+    },
+    disk(x, y, radius, color) {
+      context.beginPath();
+      context.arc(x, y, radius, 0, 2 * Math.PI);
+      context.fillStyle = color;
+      context.fill();
+    },
+    text(text, x, y, size = 24, color = '#101322', maxWidth = width) {
+      context.fillStyle = color;
+      context.textAlign = 'center';
+      context.textBaseline = 'middle';
+      context.font = 'bold ' + size + 'px system-ui,sans-serif';
+      context.fillText(text, x, y, maxWidth);
+    },
+    ninja(x, y, armor = colors[0]) {
+      paint.box(x - 15, y - 13, 30, 27, armor);
+      paint.box(x - 10, y - 6, 20, 10, '#ffd2a1');
+      paint.box(x - 7, y - 4, 3, 3, '#13162a');
+      paint.box(x + 4, y - 4, 3, 3, '#13162a');
+      paint.box(x + 15, y - 9, 7, 4, '#ff6b82');
+    }
+  };
+
+  return paint;
+}
+
 function runArcade(game, questions, ui, done) {
-  const context = ui.canvas.getContext('2d');
-  const duration = 18;
+  const paint = canvasPaint(ui.canvas.getContext('2d'));
+  const duration = game === 3 ? 45 : game === 2 ? 30 : 18;
   const held = new Set();
   const stars = Array.from({ length: 52 }, (_, index) =>
     [(index * 89 + 19) % width, (index * 53 + 31) % height, index % 3 + 1]);
@@ -30,6 +80,7 @@ function runArcade(game, questions, ui, done) {
   let delay = 0;
   let age = 0;
   let activeTime = 0;
+  let timeLost = 0;
   let round = 0;
   let points = 0;
   let hits = 0;
@@ -37,34 +88,32 @@ function runArcade(game, questions, ui, done) {
   let alive = true;
   let board;
   let paused = false;
+  let speed = 1;
   const wrong = [];
   const keys = {
     ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down',
     a: 'Left', d: 'Right', w: 'Up', s: 'Down',
-    ' ': ['Fire', 'Drop', 'Strike'][game === 3 ? 1 : game === 5 ? 2 : 0]
+    ' ': game === 3 ? 'Drop' : 'Fire'
   };
 
   function showRound() {
     const question = questions[round];
     age = 0;
+    timeLost = 0;
     ui.feedback.textContent = '';
     board = arcadeGames[game].build({
       question, random: randomFrom(question.seed), down: action => held.has(action),
-      answer: select, hit, sound: ui.sound, paint
+      answer: select, hit, sound: ui.sound, paint, obstacleSpeed: () => speed,
+      status: message => { ui.prompt.textContent = message; }
     });
+    paint.box(0, 0, width, height, '#0b1026');
+    board.draw(0);
     ui.prompt.textContent = board.prompt || question.entry[1];
-    ui.choices.textContent = '';
-    (board.options || question.options).forEach((value, i) => {
-      const choice = document.createElement('div');
-      choice.textContent = (i + 1) + ' · ' + value;
-      ui.choices.append(choice);
-    });
     ui.controls.textContent = '';
     board.controls.forEach(action => {
       const button = document.createElement('button');
-      const bubbleIndex = /^[1-4]$/.test(action) ? Number(action) - 1 : null;
       button.textContent = movement[action] || action;
-      button.setAttribute('aria-label', bubbleIndex === null ? action : 'Pop bubble ' + action);
+      button.setAttribute('aria-label', movement[action] || action);
       button.onpointerdown = event => {
         event.preventDefault();
         button.setPointerCapture(event.pointerId);
@@ -87,19 +136,25 @@ function runArcade(game, questions, ui, done) {
     const ok = index === (board.answer ?? question.answer);
     if (ok) {
       correct++;
-      points += 100 + Math.floor((duration - age) * 2);
+      points += 100 + Math.floor(Math.max(0, duration - age - timeLost) * 2);
     } else {
       wrong.push(question.entry[0]);
     }
     ui.sound(ok ? 'correct' : 'wrong');
-    ui.feedback.textContent = ok ? 'Correct!' :
-      (index < 0 ? 'Time’s up. ' : '') + 'Answer: ' + question.entry[0];
+    ui.feedback.textContent = ok ? '정답!' :
+      (index === -1 ? '시간 초과. ' : '') + '정답은 ' + question.entry[0];
     ui.feedback.className = 'feedback ' + (ok ? 'mint' : 'bad');
     delay = 1.15;
   }
 
   function hit() {
+    if (delay || !alive) return;
     hits++;
+    if (game === 0 || game === 5) {
+      timeLost += 3;
+      ui.feedback.textContent = '피격! 남은 시간 −3초';
+      ui.feedback.className = 'feedback bad';
+    }
     ui.sound('hit');
   }
 
@@ -110,8 +165,8 @@ function runArcade(game, questions, ui, done) {
   }
 
   function keydown(event) {
-    const action = keys[event.key] || (game === 1 && /^[1-4]$/.test(event.key) ? event.key : null);
-    if (event.target instanceof HTMLButtonElement && event.key === ' ') return;
+    const action = keys[event.key];
+    if (event.target instanceof HTMLButtonElement && !event.target.closest('.controls') && event.key === ' ') return;
     if (action) {
       event.preventDefault();
       if (!event.repeat) press(action);
@@ -139,32 +194,6 @@ function runArcade(game, questions, ui, done) {
       (event.clientY - rect.top - (rect.height - height * scale) / 2) / scale);
   }
 
-  const paint = {
-    box(x, y, w, h, color) {
-      context.fillStyle = color;
-      context.fillRect(x, y, w, h);
-    },
-    disk(x, y, radius, color) {
-      context.beginPath();
-      context.arc(x, y, radius, 0, 2 * Math.PI);
-      context.fillStyle = color;
-      context.fill();
-    },
-    text(text, x, y, size = 24, color = '#101322') {
-      context.fillStyle = color;
-      context.textAlign = 'center';
-      context.textBaseline = 'middle';
-      context.font = 'bold ' + size + 'px system-ui,sans-serif';
-      context.fillText(text, x, y);
-    },
-    ninja(x, y, armor = colors[0]) {
-      paint.box(x - 15, y - 13, 30, 27, armor);
-      paint.box(x - 10, y - 6, 20, 10, '#ffd2a1');
-      paint.box(x - 7, y - 4, 3, 3, '#13162a');
-      paint.box(x + 4, y - 4, 3, 3, '#13162a');
-      paint.box(x + 15, y - 9, 7, 4, '#ff6b82');
-    }
-  };
 
   function tick(now) {
     if (!alive) return;
@@ -189,15 +218,15 @@ function runArcade(game, questions, ui, done) {
         age = Math.min(duration, age + dt);
         activeTime += dt;
         board.update(dt, age);
-        if (age >= duration && !delay) select(-1);
+        if (age + timeLost >= duration && !delay) select(-1);
       }
     }
     paint.box(0, 0, width, height, '#0b1026');
     stars.forEach(([x, y, size]) => paint.box(x, y, size, size, '#33436b'));
-    board.draw(age);
-    ui.timer.value = 1 - age / duration;
-    ui.hud.textContent = 'Round ' + (round + 1) + '/' + questions.length + ' · ' +
-      Math.max(0, points - hits * 10) + ' pts · ' + Math.ceil(duration - age) + ' s';
+    board.draw(age, delay ? 1.15 - delay : 0);
+    ui.timer.value = Math.max(0, 1 - (age + timeLost) / duration);
+    ui.hud.textContent = '라운드 ' + (round + 1) + '/' + questions.length + ' · ' +
+      Math.max(0, points - hits * 10) + '점 · ' + Math.max(0, Math.ceil(duration - age - timeLost)) + '초';
     frame = requestAnimationFrame(tick);
   }
 
@@ -211,6 +240,16 @@ function runArcade(game, questions, ui, done) {
     ui.canvas.removeEventListener('pointerdown', pointer);
   }
 
+  if (ui.speeds) {
+    for (const option of ui.speeds.querySelectorAll('button')) {
+      option.onclick = () => {
+        speed = Number(option.value);
+        for (const button of ui.speeds.querySelectorAll('button')) {
+          button.setAttribute('aria-pressed', String(button === option));
+        }
+      };
+    }
+  }
   showRound();
   window.addEventListener('keydown', keydown);
   window.addEventListener('keyup', keyup);
@@ -225,7 +264,11 @@ function horizontal(down, x, dt, speed = 325) {
   return clamp(x + (Number(down('Right')) - Number(down('Left'))) * dt * speed, 20, width - 20);
 }
 
-function invaders({ random, down, answer, hit, paint, sound }) {
+function nudge(x, action) {
+  return horizontal(key => key === action, x, .055);
+}
+
+function invaders({ question, random, down, answer, hit, paint, sound }) {
   let x = width / 2;
   let cooldown = 0;
   let enemyCooldown = .65;
@@ -237,6 +280,7 @@ function invaders({ random, down, answer, hit, paint, sound }) {
     controls: ['Left', 'Right', 'Fire'],
     action(action) {
       if (action === 'Fire' && cooldown <= 0) fire();
+      x = nudge(x, action);
     },
     tap(targetX, targetY) {
       if (targetY > 300) x = clamp(targetX, 20, width - 20);
@@ -247,8 +291,8 @@ function invaders({ random, down, answer, hit, paint, sound }) {
       if (down('Fire') && cooldown <= 0) fire();
       enemyCooldown -= dt;
       targets.forEach((target, index) => {
-        target.x = lane(index) + Math.sin(age * 1.75 + phase) * 52;
-        target.y = 72 + age * 10 + (index % 2) * 34;
+        target.x = lane(index) + Math.sin(age * 1.75 + phase) * 31;
+        target.y = 72 + age * 7 + (index % 2) * 34;
       });
       if (enemyCooldown <= 0) {
         const target = targets[Math.floor(random() * targets.length)];
@@ -257,7 +301,7 @@ function invaders({ random, down, answer, hit, paint, sound }) {
       }
       for (const projectile of lasers) {
         projectile.y -= 610 * dt;
-        const target = targets.findIndex(t => Math.abs(t.x - projectile.x) < 30 && Math.abs(t.y - projectile.y) < 25);
+        const target = targets.findIndex(t => Math.abs(t.x - projectile.x) < 69 && Math.abs(t.y - projectile.y) < 25);
         if (target >= 0) answer(target);
       }
       for (const projectile of enemyShots) {
@@ -272,9 +316,10 @@ function invaders({ random, down, answer, hit, paint, sound }) {
     },
     draw() {
       targets.forEach((target, index) => {
-        paint.box(target.x - 33, target.y - 18, 66, 36, target.color);
-        paint.box(target.x - 23, target.y + 18, 46, 7, target.color);
-        paint.text(index + 1, target.x, target.y);
+        paint.disk(target.x, target.y - 14, 23, '#7898dd');
+        paint.box(target.x - 70, target.y - 16, 140, 34, target.color);
+        paint.box(target.x - 53, target.y + 18, 106, 8, target.color);
+        paint.text(question.options[index], target.x, target.y, 27, '#101322', 128);
       });
       lasers.forEach(shot => paint.box(shot.x - 2, shot.y, 4, 14, '#fff'));
       enemyShots.forEach(shot => paint.box(shot.x - 3, shot.y, 6, 13, '#ff667c'));
@@ -285,164 +330,188 @@ function invaders({ random, down, answer, hit, paint, sound }) {
   function fire() {
     cooldown = .26;
     lasers.push({ x, y: 374 });
-    sound('fire');
+    sound('laser');
   }
 }
 
-function bubbles({ random, answer, hit, paint }) {
+function bubbles({ question, random, answer, paint, sound }) {
   const phase = random() * 6.28;
-  const targets = colors.map((color, index) => ({ color, x: lane(index), y: 0 }));
-  let spikeX = 0;
-  let spikeY = 220;
+  const targets = colors.map((color, index) => ({
+    color, x: lane(index), y: 215, radius: clamp(49 + question.options[index].length * 2.1, 55, 76)
+  }));
+  let popped = -1;
   return {
     controls: [],
     tap(x, y) {
-      const index = targets.findIndex(target => distance(x, y, target.x, target.y) < 42);
-      if (index >= 0) answer(index);
-      else if (distance(x, y, spikeX, spikeY) < 32) hit();
-    },
-    action(action) {
-      if (/^[1-4]$/.test(action)) answer(Number(action) - 1);
+      const index = targets.findIndex(target => distance(x, y, target.x, target.y) <= target.radius);
+      if (index < 0) return;
+      popped = index;
+      sound('pop');
+      answer(index);
     },
     update(dt, age) {
-      spikeX = 360 + 270 * Math.sin(age * 1.28 + phase);
-      spikeY = 215 + 78 * Math.sin(age * 2);
       targets.forEach((target, index) => {
-        target.x = lane(index) + Math.sin(age * 2.6 + index + phase) * 38;
-        target.y = 220 + Math.sin(age * (1.15 + index * .16) + 2 * index + phase) * 138;
+        target.x = clamp(lane(index) + Math.sin(age * 2 + index + phase) * 15, target.radius, width - target.radius);
+        target.y = 215 + Math.sin(age * (1.15 + index * .16) + 2 * index + phase) * 133;
       });
     },
-    draw() {
-      paint.disk(spikeX, spikeY, 30, '#dc5072');
-      paint.text('✕', spikeX, spikeY, 27, '#fff');
+    draw(age, effect = 0) {
       targets.forEach((target, index) => {
-        paint.disk(target.x, target.y, 42, target.color);
-        paint.disk(target.x - 13, target.y - 15, 6, '#fff');
-        paint.text(index + 1, target.x, target.y, 30);
+        if (index === popped) {
+          if (effect > .5) return;
+          const spread = target.radius * (.65 + effect * 1.8);
+          for (let i = 0; i < 12; i++) {
+            const angle = i * Math.PI / 6;
+            paint.disk(target.x + spread * Math.cos(angle), target.y + spread * Math.sin(angle),
+              7 * (1 - effect * 2), i % 2 ? target.color : '#fff');
+          }
+          return;
+        }
+        paint.gloss(target.x, target.y, target.radius, target.color);
+        paint.text(question.options[index], target.x, target.y + 7, 27, '#101322', target.radius * 1.74);
       });
     }
   };
 }
 
-function maze({ down, answer, hit, paint }) {
-  const map = [
-    '#########', '#1.2.3.4#', '#.#.#.#.#', '#.......#',
-    '###.#.###', '#.......#', '#.##.##.#', '#...S...#', '#########'
-  ];
-  const size = 43;
-  const left = (width - size * 9) / 2;
-  const top = 23;
-  let x = 4;
-  let y = 7;
+function maze({ question, random, down, answer, paint, sound }) {
+  const columns = 19;
+  const rows = 9;
+  const cellWidth = 36;
+  const cellHeight = 43;
+  const left = (width - columns * cellWidth) / 2;
+  const top = 20;
+  const map = Array.from({ length: rows }, () => Array(columns).fill(false));
+  const doors = [2, 7, 11, 16];
+  const exits = [];
+  doors.forEach((door, index) => {
+    const bend = door + (random() < .5 ? -1 : 1);
+    const last = index === question.answer ? 1 : (random() < .5 ? 3 : 4);
+    for (let y = 5; y <= 7; y++) map[y][door] = true;
+    for (let x = Math.min(door, bend); x <= Math.max(door, bend); x++) map[5][x] = true;
+    for (let y = last; y <= 5; y++) map[y][bend] = true;
+    exits.push([bend, last]);
+  });
+  // A solid gap between branches makes an incorrect route a genuine dead end.
+  for (let x = 2; x <= 16; x++) map[7][x] = true;
+  let x = 9;
+  let y = 8;
+  map[y][x] = true;
   let next = 0;
-  let shield = 0;
-  const route = [[1,3],[2,3],[3,3],[4,3],[5,3],[6,3],[7,3],[6,3],[5,3],[4,3],[3,3],[2,3]];
-  const ghost = (age, offset) => route[Math.floor(age * 5 + offset) % route.length];
   const directions = [['Up', 0, -1], ['Down', 0, 1], ['Left', -1, 0], ['Right', 1, 0]];
+  const visible = (column, row) => row >= 6 || (y <= 6 && Math.abs(column - x) <= 2);
+  const cx = cell => left + (cell + .5) * cellWidth;
+  const cy = cell => top + (cell + .5) * cellHeight;
   return {
     controls: ['Left', 'Up', 'Down', 'Right'],
     action(input) {
       const choice = directions.find(([key]) => key === input);
-      if (choice && next <= .055) move(choice);
+      if (choice) move(choice);
     },
-    update(dt, age) {
+    update(dt) {
       next -= dt;
-      shield -= dt;
       const choice = directions.find(([key]) => down(key));
       if (choice && next <= 0) move(choice);
-      const hasGhost = [ghost(age, 0), ghost(age, 5)].some(([cx, cy]) => x === cx && y === cy);
-      if (shield <= 0 && hasGhost) {
-        x = 4;
-        y = 7;
-        shield = .9;
-        hit();
-      }
     },
-    draw(age) {
-      map.forEach((row, iy) => [...row].forEach((cell, ix) => {
-        const px = left + ix * size;
-        const py = top + iy * size;
-        if (cell === '#') paint.box(px + 2, py + 2, size - 4, size - 4, '#344b88');
-        else if (/^[1-4]$/.test(cell)) {
-          paint.box(px + 3, py + 3, size - 6, size - 6, colors[Number(cell) - 1]);
-          paint.text(cell, px + size / 2, py + size / 2, 23);
-        } else paint.disk(px + size / 2, py + size / 2, 3, '#a6bad8');
+    draw() {
+      map.forEach((row, iy) => row.forEach((open, ix) => {
+        paint.box(left + ix * cellWidth, top + iy * cellHeight, cellWidth, cellHeight, visible(ix, iy) ? (open ? '#303766' : '#5c55a4') : '#292456');
+        if (!open && visible(ix, iy)) paint.box(left + ix * cellWidth + 2, top + iy * cellHeight + 2, cellWidth - 4, 2, '#8077cb');
       }));
-      for (const offset of [0, 5]) {
-        const [gx, gy] = ghost(age, offset);
-        paint.disk(left + (gx + .5) * size, top + (gy + .5) * size, 14, '#f36d89');
-      }
-      paint.ninja(left + (x + .5) * size, top + (y + .5) * size);
+      doors.forEach((door, index) => {
+        paint.box(cx(door) - 70, cy(6) - 15, 140, 30, colors[index]);
+        paint.text(question.options[index], cx(door), cy(6), 24, '#101322', 130);
+      });
+      exits.forEach(([exitX, exitY], index) => {
+        if (!visible(exitX, exitY)) return;
+        paint.disk(cx(exitX), cy(exitY), 15, index === question.answer ? '#8ff3cb' : '#ff9aab');
+        paint.text(index === question.answer ? '↗' : '↩', cx(exitX), cy(exitY), 20);
+      });
+      paint.ninja(cx(x), cy(y));
     }
   };
   function move([, dx, dy]) {
-    next = .135;
-    if (map[y + dy]?.[x + dx] == null || map[y + dy][x + dx] === '#') return;
+    next = .105;
+    if (!map[y + dy] || !map[y + dy][x + dx]) return;
     x += dx;
     y += dy;
-    const cell = Number(map[y][x]);
-    if (cell >= 1 && cell <= 4) answer(cell - 1);
+    const exit = exits.findIndex(([exitX, exitY]) => exitX === x && exitY === y);
+    if (exit === question.answer) answer(exit);
+    else if (exit >= 0) sound('block');
   }
 }
 
-function blocks({ question, random, down, answer, paint }) {
-  const word = question.entry[0];
-  const indices = [...word].map((letter, index) => /[a-z]/i.test(letter) ? index : -1).filter(index => index >= 0);
-  const index = indices[Math.floor(random() * indices.length)];
-  const letter = word[index];
-  const bank = 'aeiounrstlmbcdpgfh'.replace(letter.toLowerCase(), '');
-  const choices = [];
-  while (choices.length < 3) {
-    const candidate = bank[Math.floor(random() * bank.length)];
-    if (!choices.includes(candidate)) choices.push(candidate);
-  }
-  const correct = Math.floor(random() * 4);
-  choices.splice(correct, 0, letter);
+function blocks({ question, random, down, answer, paint, sound, status = () => {} }) {
+  const spelling = Array.from(question.entry[0]);
+  const letters = spelling.filter(letter => /[a-z]/i.test(letter)).map(letter => letter.toLowerCase());
+  let position = 0;
   let column = 1;
-  let y = 42;
+  let y = 46;
   let moveTime = 0;
+  let choices;
+  const prompt = () => question.entry[1] + ' · ' + spelling.map(letter =>
+    /[a-z]/i.test(letter) ? '＿' : letter).join('');
+  refill();
   return {
     controls: ['Left', 'Right', 'Drop'],
-    prompt: question.entry[1] + ' · ' + word.slice(0, index) + '＿' + word.slice(index + 1),
-    answer: correct,
-    options: choices,
+    prompt: prompt(),
+    answer: question.answer,
     action(input) {
-      if (input === 'Drop') answer(column);
-      else move(input === 'Left' ? -1 : 1);
-    },
-    tap(x, y) {
-      if (y > 305) {
-        column = nearest(x);
-        answer(column);
+      if (input !== 'Drop') {
+        move(input === 'Left' ? -1 : 1);
+        return;
+      }
+      if (choices[column] !== letters[position]) {
+        answer(-2);
+        return;
+      }
+      position++;
+      if (position === letters.length) answer(question.answer);
+      else {
+        sound('pop');
+        refill();
+        status(question.entry[1] + ' · ' + letters.slice(0, position).join('') + '…');
       }
     },
     update(dt) {
-      y += dt * 29;
+      y = Math.min(278, y + dt * 48);
       moveTime -= dt;
       if (moveTime <= 0) {
         if (down('Left')) move(-1);
-        if (down('Right')) move(1);
+        else if (down('Right')) move(1);
       }
-      if (y >= 345) answer(column);
     },
     draw() {
       choices.forEach((value, slot) => {
         const x = lane(slot);
-        paint.box(x - 70, 20, 140, 386, slot === column ? '#21385a' : '#17203c');
-        paint.box(x - 67, 355, 134, 48, colors[slot]);
-        paint.text(value.toUpperCase(), x, 380, 30);
+        paint.box(x - 75, 18, 150, 318, slot === column ? '#5445ab' : '#282752');
+        paint.box(x - 70, 275, 140, 73, colors[slot]);
+        paint.text(value.toUpperCase(), x, 311, 54);
       });
-      paint.box(lane(column) - 39, y - 15, 78, 39, '#f2f5ff');
-      paint.text('?', lane(column), y + 5, 28);
+      paint.box(lane(column) - 45, y - 20, 90, 42, '#f1efff');
+      paint.text(choices[column].toUpperCase(), lane(column), y, 38);
+      let filled = 0;
+      const assembled = spelling.map(letter => {
+        if (!/[a-z]/i.test(letter)) return letter;
+        return filled++ < position ? letter : '＿';
+      }).join('');
+      paint.text(assembled, width / 2, 392, 44, '#fff', width - 30);
     }
   };
+  function refill() {
+    const letter = letters[position];
+    const bank = Array.from('abcdefghijklmnopqrstuvwxyz').filter(candidate => candidate !== letter);
+    choices = Array.from({ length: 3 }, () => bank.splice(Math.floor(random() * bank.length), 1)[0]);
+    choices.splice(Math.floor(random() * 4), 0, letter);
+    y = 46;
+  }
   function move(direction) {
-    moveTime = .17;
+    moveTime = .15;
     column = clamp(column + direction, 0, 3);
   }
 }
 
-function crossing({ random, down, answer, hit, paint }) {
+function crossing({ question, random, down, answer, hit, paint, obstacleSpeed = () => 1 }) {
   const lanes = [112, 174, 236, 298];
   const offsets = lanes.map(() => random() * width);
   let x = width / 2;
@@ -450,15 +519,18 @@ function crossing({ random, down, answer, hit, paint }) {
   let step = 0;
   let shield = 0;
   const rowY = () => row === 0 ? 47 : row === 5 ? 374 : lanes[row - 1];
-  const cart = (age, index, second) =>
-    wrap(offsets[index] + (second ? 408 : 0) + age * (index % 2 ? -1 : 1) * (126 + index * 31), width + 134) - 67;
+  let trafficTime = 0;
+  const cart = (index, second) =>
+    wrap(offsets[index] + (second ? 408 : 0) + trafficTime * (index % 2 ? -1 : 1) * (126 + index * 31), width + 134) - 67;
   return {
     controls: ['Left', 'Up', 'Down', 'Right'],
     action(input) {
       if (input === 'Up' || input === 'Down') hop(input === 'Up' ? -1 : 1);
+      x = nudge(x, input);
     },
-    update(dt, age) {
-      x = horizontal(down, x, dt, 278);
+    update(dt) {
+      trafficTime += dt * obstacleSpeed();
+      x = horizontal(down, x, dt, 355);
       step -= dt;
       shield -= dt;
       if (step <= 0) {
@@ -466,7 +538,7 @@ function crossing({ random, down, answer, hit, paint }) {
         else if (down('Down')) hop(1);
       }
       if (row > 0 && row < 5 && shield <= 0 &&
-          [false, true].some(second => Math.abs(cart(age, row - 1, second) - x) < 61)) {
+          [false, true].some(second => Math.abs(cart(row - 1, second) - x) < 61)) {
         row = 5;
         shield = .65;
         hit();
@@ -474,14 +546,14 @@ function crossing({ random, down, answer, hit, paint }) {
     },
     draw(age) {
       colors.forEach((color, index) => {
-        paint.box(lane(index) - 63, 19, 126, 49, color);
-        paint.text(index + 1, lane(index), 44);
+        paint.box(lane(index) - 78, 13, 156, 60, color);
+        paint.text(question.options[index], lane(index), 44, 28, '#101322', 144);
       });
       lanes.forEach((at, index) => {
         paint.box(0, at - 27, width, 54, '#29304c');
         for (let mark = 8; mark < width; mark += 80) paint.box(mark, at + 21, 36, 2, '#8390aa');
         for (const second of [false, true]) {
-          const x = cart(age, index, second);
+          const x = cart(index, second);
           paint.box(x - 48, at - 14, 96, 28, index % 2 ? '#9b9bfa' : '#ff8ca5');
           paint.box(x - 20, at - 20, 40, 15, '#a5def1');
         }
@@ -490,7 +562,7 @@ function crossing({ random, down, answer, hit, paint }) {
     }
   };
   function hop(direction) {
-    step = .25;
+    step = .19;
     row = clamp(row + direction, 0, 5);
     if (row === 0) answer(nearest(x));
   }
@@ -498,59 +570,69 @@ function crossing({ random, down, answer, hit, paint }) {
 
 function boss({ random, question, down, answer, hit, paint, sound }) {
   let x = width / 2;
-  let phase = 0;
   let bossX = width / 2;
-  let cooldown = .55;
+  let cooldown = 1.1;
+  let fireCooldown = 0;
   let grace = 0;
-  let shield = 2;
-  let beam = 0;
   let attacks = [];
+  let shots = [];
   return {
-    controls: ['Left', 'Right', 'Strike'],
+    controls: ['Left', 'Right', 'Fire'],
     action(input) {
-      if (input === 'Strike' && beam <= 0) {
-        const index = nearest(x);
-        beam = .23;
-        sound('fire');
-        if (Math.abs(x - lane(index)) > 57) return;
-        if (index !== question.answer) answer(index);
-        else if (--shield === 0) answer(index);
-      }
+      if (input === 'Fire' && fireCooldown <= 0) fire();
+      x = nudge(x, input);
     },
     update(dt, age) {
       x = horizontal(down, x, dt, 345);
-      bossX = 360 + 180 * Math.sin(age * 1.45);
-      phase = age;
+      bossX = 360 + 236 * Math.sin(age * 1.24);
       grace -= dt;
-      beam -= dt;
+      fireCooldown -= dt;
+      if (down('Fire') && fireCooldown <= 0) fire();
       cooldown -= dt;
       if (cooldown <= 0) {
-        const target = random() < .5 ? x : lane(Math.floor(random() * 4));
-        attacks.push({ x: bossX, y: 116, dx: (target - bossX) / 1.0 });
-        cooldown = .52;
+        const target = random() < .7 ? x : lane(Math.floor(random() * 4));
+        attacks.push({ x: bossX, y: 211, dx: (target - bossX) * 1.12 });
+        cooldown = 1.04;
       }
       for (const attack of attacks) {
-        attack.y += 270 * dt;
+        attack.y += 196 * dt;
         attack.x += attack.dx * dt;
         if (distance(x, 382, attack.x, attack.y) < 29 && grace <= 0) {
-          grace = .65;
+          grace = .8;
           hit();
           attack.y = height + 30;
         }
       }
+      for (const shot of shots) {
+        shot.y -= 560 * dt;
+        if (distance(bossX, 154, shot.x, shot.y) <= 57) {
+          shot.y = -20;
+          sound('block');
+        } else if (shot.y <= 70 && shot.y > 0) {
+          const index = nearest(shot.x);
+          if (Math.abs(shot.x - lane(index)) <= 78) answer(index);
+          shot.y = -20;
+        }
+      }
       attacks = attacks.filter(attack => attack.y < height + 10);
+      shots = shots.filter(shot => shot.y > 0);
     },
-    draw() {
-      paint.disk(bossX, 91, 57, '#6e426e');
-      paint.ninja(bossX, 91, '#ffa7a4');
-      for (let i = 0; i < 2; i++) paint.box(bossX - 43 + i * 45, 23, 39, 7, i < shield ? '#ff819c' : '#4c4160');
+    draw(age) {
       colors.forEach((color, index) => {
-        paint.box(lane(index) - 56, 409, 112, 20, color);
-        paint.text(index + 1, lane(index), 418, 18);
+        paint.box(lane(index) - 78, 19, 156, 51, color);
+        paint.text(question.options[index], lane(index), 45, 27, '#101322', 144);
       });
+      paint.disk(bossX, 154, 57, '#8b416e');
+      paint.ninja(bossX, 154, '#ffa7a4');
       for (const attack of attacks) paint.disk(attack.x, attack.y, 12, '#ff7d66');
-      if (beam > 0) paint.box(x - 2, 140, 4, 220, '#d6ffff');
-      if (grace <= 0 || Math.floor(phase * 15) % 2) paint.ninja(x, 382);
+      for (const shot of shots) paint.box(shot.x - 2, shot.y, 4, 17, '#d6ffff');
+      if (grace <= 0 || Math.floor(age * 15) % 2) paint.ninja(x, 382);
     }
   };
+
+  function fire() {
+    fireCooldown = .26;
+    shots.push({ x, y: 361 });
+    sound('laser');
+  }
 }
