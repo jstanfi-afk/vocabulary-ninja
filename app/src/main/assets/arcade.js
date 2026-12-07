@@ -264,6 +264,10 @@ function horizontal(down, x, dt, speed = 325) {
   return clamp(x + (Number(down('Right')) - Number(down('Left'))) * dt * speed, 20, width - 20);
 }
 
+function nudge(x, action) {
+  return horizontal(key => key === action, x, .055);
+}
+
 function invaders({ question, random, down, answer, hit, paint, sound }) {
   let x = width / 2;
   let cooldown = 0;
@@ -276,6 +280,7 @@ function invaders({ question, random, down, answer, hit, paint, sound }) {
     controls: ['Left', 'Right', 'Fire'],
     action(action) {
       if (action === 'Fire' && cooldown <= 0) fire();
+      x = nudge(x, action);
     },
     tap(targetX, targetY) {
       if (targetY > 300) x = clamp(targetX, 20, width - 20);
@@ -521,6 +526,7 @@ function crossing({ question, random, down, answer, hit, paint, obstacleSpeed = 
     controls: ['Left', 'Up', 'Down', 'Right'],
     action(input) {
       if (input === 'Up' || input === 'Down') hop(input === 'Up' ? -1 : 1);
+      x = nudge(x, input);
     },
     update(dt) {
       trafficTime += dt * obstacleSpeed();
@@ -565,7 +571,7 @@ function crossing({ question, random, down, answer, hit, paint, obstacleSpeed = 
 function boss({ random, question, down, answer, hit, paint, sound }) {
   let x = width / 2;
   let bossX = width / 2;
-  let cooldown = 3.4;
+  let cooldown = 1.1;
   let fireCooldown = 0;
   let grace = 0;
   let attacks = [];
@@ -574,6 +580,7 @@ function boss({ random, question, down, answer, hit, paint, sound }) {
     controls: ['Left', 'Right', 'Fire'],
     action(input) {
       if (input === 'Fire' && fireCooldown <= 0) fire();
+      x = nudge(x, input);
     },
     update(dt, age) {
       x = horizontal(down, x, dt, 345);
@@ -585,7 +592,7 @@ function boss({ random, question, down, answer, hit, paint, sound }) {
       if (cooldown <= 0) {
         const target = random() < .7 ? x : lane(Math.floor(random() * 4));
         attacks.push({ x: bossX, y: 211, dx: (target - bossX) * 1.12 });
-        cooldown = 3.3;
+        cooldown = 1.04;
       }
       for (const attack of attacks) {
         attack.y += 196 * dt;

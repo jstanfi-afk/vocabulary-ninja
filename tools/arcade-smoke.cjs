@@ -127,10 +127,15 @@ function fixture(game, expected = 2, random = Math.random, obstacleSpeed = () =>
 }
 {
   const timing = fixture(5, 2, () => .15);
-  timing.frame(3.39);
+  timing.frame(1.09);
   assert(!timing.disks.some(disk => disk.radius === 12));
   timing.frame(.02);
-  assert(timing.disks.some(disk => disk.radius === 12));
+  const attacks = () => timing.disks.filter(disk => disk.radius === 12).length;
+  assert.equal(attacks(), 1);
+  timing.frame(.50);
+  assert.equal(attacks(), 1);
+  timing.frame(.55);
+  assert.equal(attacks(), 2);
   const game = fixture(5, 2, () => .15);
   game.held.add('Right');
   game.frame(.45);
