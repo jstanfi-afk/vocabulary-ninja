@@ -13,4 +13,11 @@ android {
         versionCode 5
         versionName '3.1.0'
     }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix '.preview'
+            versionNameSuffix '-preview'
+        }
+    }
 }
