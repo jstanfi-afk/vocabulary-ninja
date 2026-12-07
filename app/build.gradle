@@ -6,6 +6,12 @@ android {
     namespace 'com.realenglish.vocabularyninja'
     compileSdk 35
 
+    buildTypes {
+        debug {
+            applicationIdSuffix '.preview'
+        }
+    }
+
     defaultConfig {
         applicationId 'com.realenglish.vocabularyninja'
         minSdk 23

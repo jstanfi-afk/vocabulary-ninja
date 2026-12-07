@@ -48,3 +48,13 @@ jobs:
         with:
           name: VocabularyNinja-unsigned
           path: app/build/outputs/apk/release/app-release-unsigned.apk
+      - name: Build and verify the installable preview
+        run: |
+          gradle :app:assembleDebug
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk | sed -n '1p'
+          cp app/build/outputs/apk/debug/app-debug.apk VocabularyNinja-BubblePop-Preview.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VocabularyNinja-BubblePop-Preview
+          path: VocabularyNinja-BubblePop-Preview.apk
