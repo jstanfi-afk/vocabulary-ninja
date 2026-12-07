@@ -1,26 +1,69 @@
 'use strict';
 
 const arcadeGames = [
-  { name: 'Word Invaders', instructions: 'Move your ship and fire at the numbered invader matching the clue. Dodge falling enemy shots.', build: invaders },
-  { name: 'Bubble Pop', instructions: 'Tap the correct numbered bubble as it drifts. Spikes cost points. On a keyboard, use the number keys 1–4.', build: bubbles },
-  { name: 'Word Maze', instructions: 'Guide the ninja through the corridors to the correct numbered exit. Avoid the roaming sentries.', build: maze },
-  { name: 'Falling Spelling Blocks', instructions: 'Move the falling letter block over the missing letter’s column, then drop it to complete the word.', build: blocks },
-  { name: 'Ninja Crossing', instructions: 'Cross the traffic lanes and reach the numbered gate for the correct word. Dodge the carts.', build: crossing },
-  { name: 'Ninja Boss Battle', instructions: 'Dodge the boss’s attacks. Move to the correct rune and strike twice to break its shield.', build: boss }
+  { name: '단어 침공', instructions: '좌우로 이동하고 발사 버튼으로 뜻에 맞는 단어가 적힌 우주선을 맞히세요. 적의 탄에 맞으면 3초가 줄어요.', build: invaders },
+  { name: '버블 팝', instructions: '뜻에 맞는 영어 단어가 들어 있는 버블을 터치하세요. 키보드의 1–4 키도 쓸 수 있어요.', build: bubbles },
+  { name: '단어 미로', instructions: '화살표로 닌자를 움직이세요. 경비병을 피해 뜻에 맞는 단어가 적힌 출구까지 가세요.', build: maze },
+  { name: '철자 블록', instructions: '좌우 화살표로 빈칸에 들어갈 글자 위로 이동한 뒤 내려놓기 버튼을 누르세요. 키보드는 스페이스바로 내려놓아요.', build: blocks },
+  { name: '닌자 건너기', instructions: '화살표로 차를 피해 길을 건너세요. 뜻에 맞는 단어가 적힌 블록으로 들어가세요.', build: crossing },
+  { name: '닌자 보스전', instructions: '좌우로 움직여 보스의 탄을 피하세요. 보스가 길을 비우면 뒤에 있는 정답 단어에 발사하세요. 정답을 맞히면 라운드 승리예요!', build: boss }
 ];
 
 const width = 720;
 const height = 432;
 const colors = ['#8ff3cb', '#ffdc88', '#8ddaff', '#ffa7cf'];
-const movement = { Left: '←', Right: '→', Up: '↑', Down: '↓', Fire: 'Fire', Drop: 'Drop', Strike: 'Strike' };
+const movement = { Left: '←', Right: '→', Up: '↑', Down: '↓', Fire: '발사', Drop: '내려놓기' };
 const clamp = (value, low, high) => Math.max(low, Math.min(value, high));
 const distance = (x, y, otherX, otherY) => Math.hypot(x - otherX, y - otherY);
 const wrap = (position, range) => ((position % range) + range) % range;
 const lane = index => 105 + index * 170;
 const nearest = x => clamp(Math.round((x - lane(0)) / 170), 0, 3);
 
+function arcadePreview(canvas, game) {
+  const paint = canvasPaint(canvas.getContext('2d'));
+  const question = { entry: ['garden', '정원'], options: ['desk', 'door', 'garden', 'hall'], answer: 2 };
+  const board = arcadeGames[game].build({
+    question, random: randomFrom(172), down: () => false,
+    answer() {}, hit() {}, sound() {}, paint
+  });
+  paint.box(0, 0, width, height, '#0b1026');
+  board.update(.04, 1);
+  board.draw(1);
+}
+
+function canvasPaint(context) {
+  const paint = {
+    box(x, y, w, h, color) {
+      context.fillStyle = color;
+      context.fillRect(x, y, w, h);
+    },
+    disk(x, y, radius, color) {
+      context.beginPath();
+      context.arc(x, y, radius, 0, 2 * Math.PI);
+      context.fillStyle = color;
+      context.fill();
+    },
+    text(text, x, y, size = 24, color = '#101322', maxWidth = width) {
+      context.fillStyle = color;
+      context.textAlign = 'center';
+      context.textBaseline = 'middle';
+      context.font = 'bold ' + size + 'px system-ui,sans-serif';
+      context.fillText(text, x, y, maxWidth);
+    },
+    ninja(x, y, armor = colors[0]) {
+      paint.box(x - 15, y - 13, 30, 27, armor);
+      paint.box(x - 10, y - 6, 20, 10, '#ffd2a1');
+      paint.box(x - 7, y - 4, 3, 3, '#13162a');
+      paint.box(x + 4, y - 4, 3, 3, '#13162a');
+      paint.box(x + 15, y - 9, 7, 4, '#ff6b82');
+    }
+  };
+
+  return paint;
+}
+
 function runArcade(game, questions, ui, done) {
-  const context = ui.canvas.getContext('2d');
+  const paint = canvasPaint(ui.canvas.getContext('2d'));
   const duration = 18;
   const held = new Set();
   const stars = Array.from({ length: 52 }, (_, index) =>
@@ -30,6 +73,7 @@ function runArcade(game, questions, ui, done) {
   let delay = 0;
   let age = 0;
   let activeTime = 0;
+  let timeLost = 0;
   let round = 0;
   let points = 0;
   let hits = 0;
@@ -41,22 +85,25 @@ function runArcade(game, questions, ui, done) {
   const keys = {
     ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down',
     a: 'Left', d: 'Right', w: 'Up', s: 'Down',
-    ' ': ['Fire', 'Drop', 'Strike'][game === 3 ? 1 : game === 5 ? 2 : 0]
+    ' ': game === 3 ? 'Drop' : 'Fire'
   };
 
   function showRound() {
     const question = questions[round];
     age = 0;
+    timeLost = 0;
     ui.feedback.textContent = '';
     board = arcadeGames[game].build({
       question, random: randomFrom(question.seed), down: action => held.has(action),
       answer: select, hit, sound: ui.sound, paint
     });
+    paint.box(0, 0, width, height, '#0b1026');
+    board.draw(0);
     ui.prompt.textContent = board.prompt || question.entry[1];
     ui.choices.textContent = '';
     (board.options || question.options).forEach((value, i) => {
       const choice = document.createElement('div');
-      choice.textContent = (i + 1) + ' · ' + value;
+      choice.textContent = game === 1 ? (i + 1) + ' · ' + value : value;
       ui.choices.append(choice);
     });
     ui.controls.textContent = '';
@@ -64,7 +111,7 @@ function runArcade(game, questions, ui, done) {
       const button = document.createElement('button');
       const bubbleIndex = /^[1-4]$/.test(action) ? Number(action) - 1 : null;
       button.textContent = movement[action] || action;
-      button.setAttribute('aria-label', bubbleIndex === null ? action : 'Pop bubble ' + action);
+      button.setAttribute('aria-label', bubbleIndex === null ? (movement[action] || action) : action + '번 버블 터뜨리기');
       button.onpointerdown = event => {
         event.preventDefault();
         button.setPointerCapture(event.pointerId);
@@ -87,19 +134,24 @@ function runArcade(game, questions, ui, done) {
     const ok = index === (board.answer ?? question.answer);
     if (ok) {
       correct++;
-      points += 100 + Math.floor((duration - age) * 2);
+      points += 100 + Math.floor(Math.max(0, duration - age - timeLost) * 2);
     } else {
       wrong.push(question.entry[0]);
     }
     ui.sound(ok ? 'correct' : 'wrong');
-    ui.feedback.textContent = ok ? 'Correct!' :
-      (index < 0 ? 'Time’s up. ' : '') + 'Answer: ' + question.entry[0];
+    ui.feedback.textContent = ok ? '정답!' :
+      (index < 0 ? '시간 초과. ' : '') + '정답은 ' + question.entry[0];
     ui.feedback.className = 'feedback ' + (ok ? 'mint' : 'bad');
     delay = 1.15;
   }
 
   function hit() {
     hits++;
+    if (game === 0) {
+      timeLost += 3;
+      ui.feedback.textContent = '피격! 남은 시간 −3초';
+      ui.feedback.className = 'feedback bad';
+    }
     ui.sound('hit');
   }
 
@@ -111,7 +163,7 @@ function runArcade(game, questions, ui, done) {
 
   function keydown(event) {
     const action = keys[event.key] || (game === 1 && /^[1-4]$/.test(event.key) ? event.key : null);
-    if (event.target instanceof HTMLButtonElement && event.key === ' ') return;
+    if (event.target instanceof HTMLButtonElement && !event.target.closest('.controls') && event.key === ' ') return;
     if (action) {
       event.preventDefault();
       if (!event.repeat) press(action);
@@ -139,32 +191,6 @@ function runArcade(game, questions, ui, done) {
       (event.clientY - rect.top - (rect.height - height * scale) / 2) / scale);
   }
 
-  const paint = {
-    box(x, y, w, h, color) {
-      context.fillStyle = color;
-      context.fillRect(x, y, w, h);
-    },
-    disk(x, y, radius, color) {
-      context.beginPath();
-      context.arc(x, y, radius, 0, 2 * Math.PI);
-      context.fillStyle = color;
-      context.fill();
-    },
-    text(text, x, y, size = 24, color = '#101322') {
-      context.fillStyle = color;
-      context.textAlign = 'center';
-      context.textBaseline = 'middle';
-      context.font = 'bold ' + size + 'px system-ui,sans-serif';
-      context.fillText(text, x, y);
-    },
-    ninja(x, y, armor = colors[0]) {
-      paint.box(x - 15, y - 13, 30, 27, armor);
-      paint.box(x - 10, y - 6, 20, 10, '#ffd2a1');
-      paint.box(x - 7, y - 4, 3, 3, '#13162a');
-      paint.box(x + 4, y - 4, 3, 3, '#13162a');
-      paint.box(x + 15, y - 9, 7, 4, '#ff6b82');
-    }
-  };
 
   function tick(now) {
     if (!alive) return;
@@ -189,15 +215,15 @@ function runArcade(game, questions, ui, done) {
         age = Math.min(duration, age + dt);
         activeTime += dt;
         board.update(dt, age);
-        if (age >= duration && !delay) select(-1);
+        if (age + timeLost >= duration && !delay) select(-1);
       }
     }
     paint.box(0, 0, width, height, '#0b1026');
     stars.forEach(([x, y, size]) => paint.box(x, y, size, size, '#33436b'));
     board.draw(age);
-    ui.timer.value = 1 - age / duration;
-    ui.hud.textContent = 'Round ' + (round + 1) + '/' + questions.length + ' · ' +
-      Math.max(0, points - hits * 10) + ' pts · ' + Math.ceil(duration - age) + ' s';
+    ui.timer.value = Math.max(0, 1 - (age + timeLost) / duration);
+    ui.hud.textContent = '라운드 ' + (round + 1) + '/' + questions.length + ' · ' +
+      Math.max(0, points - hits * 10) + '점 · ' + Math.max(0, Math.ceil(duration - age - timeLost)) + '초';
     frame = requestAnimationFrame(tick);
   }
 
@@ -225,7 +251,7 @@ function horizontal(down, x, dt, speed = 325) {
   return clamp(x + (Number(down('Right')) - Number(down('Left'))) * dt * speed, 20, width - 20);
 }
 
-function invaders({ random, down, answer, hit, paint, sound }) {
+function invaders({ question, random, down, answer, hit, paint, sound }) {
   let x = width / 2;
   let cooldown = 0;
   let enemyCooldown = .65;
@@ -248,7 +274,7 @@ function invaders({ random, down, answer, hit, paint, sound }) {
       enemyCooldown -= dt;
       targets.forEach((target, index) => {
         target.x = lane(index) + Math.sin(age * 1.75 + phase) * 52;
-        target.y = 72 + age * 10 + (index % 2) * 34;
+        target.y = 72 + age * 7 + (index % 2) * 34;
       });
       if (enemyCooldown <= 0) {
         const target = targets[Math.floor(random() * targets.length)];
@@ -257,7 +283,7 @@ function invaders({ random, down, answer, hit, paint, sound }) {
       }
       for (const projectile of lasers) {
         projectile.y -= 610 * dt;
-        const target = targets.findIndex(t => Math.abs(t.x - projectile.x) < 30 && Math.abs(t.y - projectile.y) < 25);
+        const target = targets.findIndex(t => Math.abs(t.x - projectile.x) < 69 && Math.abs(t.y - projectile.y) < 25);
         if (target >= 0) answer(target);
       }
       for (const projectile of enemyShots) {
@@ -272,9 +298,10 @@ function invaders({ random, down, answer, hit, paint, sound }) {
     },
     draw() {
       targets.forEach((target, index) => {
-        paint.box(target.x - 33, target.y - 18, 66, 36, target.color);
-        paint.box(target.x - 23, target.y + 18, 46, 7, target.color);
-        paint.text(index + 1, target.x, target.y);
+        paint.disk(target.x, target.y - 14, 23, '#7898dd');
+        paint.box(target.x - 70, target.y - 16, 140, 34, target.color);
+        paint.box(target.x - 53, target.y + 18, 106, 8, target.color);
+        paint.text(question.options[index], target.x, target.y, 22, '#101322', 128);
       });
       lasers.forEach(shot => paint.box(shot.x - 2, shot.y, 4, 14, '#fff'));
       enemyShots.forEach(shot => paint.box(shot.x - 3, shot.y, 6, 13, '#ff667c'));
@@ -285,59 +312,67 @@ function invaders({ random, down, answer, hit, paint, sound }) {
   function fire() {
     cooldown = .26;
     lasers.push({ x, y: 374 });
-    sound('fire');
+    sound('laser');
   }
 }
 
-function bubbles({ random, answer, hit, paint }) {
+function bubbles({ question, random, answer, paint, sound }) {
   const phase = random() * 6.28;
-  const targets = colors.map((color, index) => ({ color, x: lane(index), y: 0 }));
-  let spikeX = 0;
-  let spikeY = 220;
+  const radius = 63;
+  const targets = colors.map((color, index) => ({ color, x: lane(index), y: 215 }));
+  let popped = -1;
+  function pop(index) {
+    popped = index;
+    sound('pop');
+    answer(index);
+  }
   return {
     controls: [],
     tap(x, y) {
-      const index = targets.findIndex(target => distance(x, y, target.x, target.y) < 42);
-      if (index >= 0) answer(index);
-      else if (distance(x, y, spikeX, spikeY) < 32) hit();
+      const index = targets.findIndex(target => distance(x, y, target.x, target.y) <= radius);
+      if (index >= 0) pop(index);
     },
     action(action) {
-      if (/^[1-4]$/.test(action)) answer(Number(action) - 1);
+      if (/^[1-4]$/.test(action)) pop(Number(action) - 1);
     },
     update(dt, age) {
-      spikeX = 360 + 270 * Math.sin(age * 1.28 + phase);
-      spikeY = 215 + 78 * Math.sin(age * 2);
       targets.forEach((target, index) => {
-        target.x = lane(index) + Math.sin(age * 2.6 + index + phase) * 38;
-        target.y = 220 + Math.sin(age * (1.15 + index * .16) + 2 * index + phase) * 138;
+        target.x = lane(index) + Math.sin(age * 2 + index + phase) * 20;
+        target.y = 215 + Math.sin(age * (1.15 + index * .16) + 2 * index + phase) * 135;
       });
     },
     draw() {
-      paint.disk(spikeX, spikeY, 30, '#dc5072');
-      paint.text('✕', spikeX, spikeY, 27, '#fff');
       targets.forEach((target, index) => {
-        paint.disk(target.x, target.y, 42, target.color);
-        paint.disk(target.x - 13, target.y - 15, 6, '#fff');
-        paint.text(index + 1, target.x, target.y, 30);
+        if (index === popped) {
+          for (let i = 0; i < 8; i++) {
+            const angle = i * Math.PI / 4;
+            paint.disk(target.x + 69 * Math.cos(angle), target.y + 69 * Math.sin(angle), 5, target.color);
+          }
+          return;
+        }
+        paint.disk(target.x, target.y, radius, target.color);
+        paint.disk(target.x - 23, target.y - 33, 8, '#fff');
+        paint.text(question.options[index], target.x, target.y, 22, '#101322', 111);
       });
     }
   };
 }
 
-function maze({ down, answer, hit, paint }) {
+function maze({ question, down, answer, hit, paint }) {
   const map = [
     '#########', '#1.2.3.4#', '#.#.#.#.#', '#.......#',
     '###.#.###', '#.......#', '#.##.##.#', '#...S...#', '#########'
   ];
-  const size = 43;
-  const left = (width - size * 9) / 2;
+  const cellWidth = 78;
+  const cellHeight = 44;
+  const left = (width - cellWidth * 9) / 2;
   const top = 23;
   let x = 4;
   let y = 7;
   let next = 0;
   let shield = 0;
   const route = [[1,3],[2,3],[3,3],[4,3],[5,3],[6,3],[7,3],[6,3],[5,3],[4,3],[3,3],[2,3]];
-  const ghost = (age, offset) => route[Math.floor(age * 5 + offset) % route.length];
+  const ghost = (age, offset) => route[Math.floor(age * 2 + offset) % route.length];
   const directions = [['Up', 0, -1], ['Down', 0, 1], ['Left', -1, 0], ['Right', 1, 0]];
   return {
     controls: ['Left', 'Up', 'Down', 'Right'],
@@ -360,19 +395,19 @@ function maze({ down, answer, hit, paint }) {
     },
     draw(age) {
       map.forEach((row, iy) => [...row].forEach((cell, ix) => {
-        const px = left + ix * size;
-        const py = top + iy * size;
-        if (cell === '#') paint.box(px + 2, py + 2, size - 4, size - 4, '#344b88');
+        const px = left + ix * cellWidth;
+        const py = top + iy * cellHeight;
+        if (cell === '#') paint.box(px + 2, py + 2, cellWidth - 4, cellHeight - 4, '#344b88');
         else if (/^[1-4]$/.test(cell)) {
-          paint.box(px + 3, py + 3, size - 6, size - 6, colors[Number(cell) - 1]);
-          paint.text(cell, px + size / 2, py + size / 2, 23);
-        } else paint.disk(px + size / 2, py + size / 2, 3, '#a6bad8');
+          paint.box(px + 3, py + 3, cellWidth - 6, cellHeight - 6, colors[Number(cell) - 1]);
+          paint.text(question.options[Number(cell) - 1], px + cellWidth / 2, py + cellHeight / 2, 17, '#101322', cellWidth - 10);
+        } else paint.disk(px + cellWidth / 2, py + cellHeight / 2, 3, '#a6bad8');
       }));
       for (const offset of [0, 5]) {
         const [gx, gy] = ghost(age, offset);
-        paint.disk(left + (gx + .5) * size, top + (gy + .5) * size, 14, '#f36d89');
+        paint.disk(left + (gx + .5) * cellWidth, top + (gy + .5) * cellHeight, 14, '#f36d89');
       }
-      paint.ninja(left + (x + .5) * size, top + (y + .5) * size);
+      paint.ninja(left + (x + .5) * cellWidth, top + (y + .5) * cellHeight);
     }
   };
   function move([, dx, dy]) {
@@ -410,20 +445,13 @@ function blocks({ question, random, down, answer, paint }) {
       if (input === 'Drop') answer(column);
       else move(input === 'Left' ? -1 : 1);
     },
-    tap(x, y) {
-      if (y > 305) {
-        column = nearest(x);
-        answer(column);
-      }
-    },
     update(dt) {
-      y += dt * 29;
+      y = Math.min(331, y + dt * 29);
       moveTime -= dt;
       if (moveTime <= 0) {
         if (down('Left')) move(-1);
         if (down('Right')) move(1);
       }
-      if (y >= 345) answer(column);
     },
     draw() {
       choices.forEach((value, slot) => {
@@ -442,7 +470,7 @@ function blocks({ question, random, down, answer, paint }) {
   }
 }
 
-function crossing({ random, down, answer, hit, paint }) {
+function crossing({ question, random, down, answer, hit, paint }) {
   const lanes = [112, 174, 236, 298];
   const offsets = lanes.map(() => random() * width);
   let x = width / 2;
@@ -475,7 +503,7 @@ function crossing({ random, down, answer, hit, paint }) {
     draw(age) {
       colors.forEach((color, index) => {
         paint.box(lane(index) - 63, 19, 126, 49, color);
-        paint.text(index + 1, lane(index), 44);
+        paint.text(question.options[index], lane(index), 44, 22, '#101322', 116);
       });
       lanes.forEach((at, index) => {
         paint.box(0, at - 27, width, 54, '#29304c');
@@ -498,59 +526,68 @@ function crossing({ random, down, answer, hit, paint }) {
 
 function boss({ random, question, down, answer, hit, paint, sound }) {
   let x = width / 2;
-  let phase = 0;
   let bossX = width / 2;
-  let cooldown = .55;
+  let cooldown = 1.7;
+  let fireCooldown = 0;
   let grace = 0;
-  let shield = 2;
-  let beam = 0;
   let attacks = [];
+  let shots = [];
   return {
-    controls: ['Left', 'Right', 'Strike'],
+    controls: ['Left', 'Right', 'Fire'],
     action(input) {
-      if (input === 'Strike' && beam <= 0) {
-        const index = nearest(x);
-        beam = .23;
-        sound('fire');
-        if (Math.abs(x - lane(index)) > 57) return;
-        if (index !== question.answer) answer(index);
-        else if (--shield === 0) answer(index);
-      }
+      if (input === 'Fire' && fireCooldown <= 0) fire();
     },
     update(dt, age) {
       x = horizontal(down, x, dt, 345);
-      bossX = 360 + 180 * Math.sin(age * 1.45);
-      phase = age;
+      bossX = 360 + 236 * Math.sin(age * 1.24);
       grace -= dt;
-      beam -= dt;
+      fireCooldown -= dt;
+      if (down('Fire') && fireCooldown <= 0) fire();
       cooldown -= dt;
       if (cooldown <= 0) {
-        const target = random() < .5 ? x : lane(Math.floor(random() * 4));
-        attacks.push({ x: bossX, y: 116, dx: (target - bossX) / 1.0 });
-        cooldown = .52;
+        const target = random() < .7 ? x : lane(Math.floor(random() * 4));
+        attacks.push({ x: bossX, y: 211, dx: (target - bossX) * 1.12 });
+        cooldown = 1.65;
       }
       for (const attack of attacks) {
-        attack.y += 270 * dt;
+        attack.y += 196 * dt;
         attack.x += attack.dx * dt;
         if (distance(x, 382, attack.x, attack.y) < 29 && grace <= 0) {
-          grace = .65;
+          grace = .8;
           hit();
           attack.y = height + 30;
         }
       }
+      for (const shot of shots) {
+        shot.y -= 560 * dt;
+        if (distance(bossX, 154, shot.x, shot.y) <= 57) {
+          shot.y = -20;
+          sound('block');
+        } else if (shot.y <= 70 && shot.y > 0) {
+          const index = nearest(shot.x);
+          if (Math.abs(shot.x - lane(index)) <= 72) answer(index);
+          shot.y = -20;
+        }
+      }
       attacks = attacks.filter(attack => attack.y < height + 10);
+      shots = shots.filter(shot => shot.y > 0);
     },
-    draw() {
-      paint.disk(bossX, 91, 57, '#6e426e');
-      paint.ninja(bossX, 91, '#ffa7a4');
-      for (let i = 0; i < 2; i++) paint.box(bossX - 43 + i * 45, 23, 39, 7, i < shield ? '#ff819c' : '#4c4160');
+    draw(age) {
       colors.forEach((color, index) => {
-        paint.box(lane(index) - 56, 409, 112, 20, color);
-        paint.text(index + 1, lane(index), 418, 18);
+        paint.box(lane(index) - 72, 25, 144, 45, color);
+        paint.text(question.options[index], lane(index), 48, 22, '#101322', 130);
       });
+      paint.disk(bossX, 154, 57, '#8b416e');
+      paint.ninja(bossX, 154, '#ffa7a4');
       for (const attack of attacks) paint.disk(attack.x, attack.y, 12, '#ff7d66');
-      if (beam > 0) paint.box(x - 2, 140, 4, 220, '#d6ffff');
-      if (grace <= 0 || Math.floor(phase * 15) % 2) paint.ninja(x, 382);
+      for (const shot of shots) paint.box(shot.x - 2, shot.y, 4, 17, '#d6ffff');
+      if (grace <= 0 || Math.floor(age * 15) % 2) paint.ninja(x, 382);
     }
   };
+
+  function fire() {
+    fireCooldown = .26;
+    shots.push({ x, y: 361 });
+    sound('laser');
+  }
 }

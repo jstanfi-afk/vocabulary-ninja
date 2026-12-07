@@ -119,7 +119,7 @@ function screen(markup, parent = home, playing = false) {
   app.classList.toggle('playing', playing);
   app.innerHTML = (parent ? '<nav id="nav"></nav>' : '') + markup;
   window.scrollTo(0, 0);
-  if (parent) get('nav').append(button('‹ Back', parent, 'quiet'));
+  if (parent) get('nav').append(button('‹ 뒤로', parent, 'quiet'));
 }
 
 function seedNow() {
@@ -147,18 +147,28 @@ function tone(kind) {
   try {
     if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
     if (audio.state === 'suspended') audio.resume().catch(() => {});
-    const patterns = { start: [392, 587, 784], correct: [660, 880], wrong: [220, 147], fire: [260], hit: [95], win: [523, 659, 784, 1047] };
-    patterns[kind].forEach((frequency, index) => {
+    const patterns = {
+      start: ['triangle', 392, 587, 784], correct: ['sine', 660, 880],
+      wrong: ['triangle', 240, 151], hit: ['sawtooth', 110, 58],
+      win: ['triangle', 523, 659, 784, 1047],
+      laser: ['sawtooth', 1380], pop: ['sine', 980], block: ['square', 210]
+    };
+    const [wave, ...notes] = patterns[kind];
+    notes.forEach((frequency, index) => {
       const oscillator = audio.createOscillator();
       const gain = audio.createGain();
       const start = audio.currentTime + index * .073;
-      oscillator.type = kind === 'fire' || kind === 'hit' ? 'triangle' : 'square';
-      oscillator.frequency.value = frequency;
-      gain.gain.setValueAtTime(.06, start);
-      gain.gain.exponentialRampToValueAtTime(.001, start + .10);
+      const sweep = { laser: .16, pop: .26, hit: .57, block: .72 }[kind] || 1;
+      const duration = kind === 'pop' ? .07 : .14;
+      oscillator.type = wave;
+      oscillator.frequency.setValueAtTime(frequency, start);
+      oscillator.frequency.exponentialRampToValueAtTime(frequency * sweep, start + duration);
+      gain.gain.setValueAtTime(.001, start);
+      gain.gain.exponentialRampToValueAtTime(wave === 'sine' ? .11 : .045, start + .008);
+      gain.gain.exponentialRampToValueAtTime(.001, start + duration);
       oscillator.connect(gain).connect(audio.destination);
       oscillator.start(start);
-      oscillator.stop(start + .10);
+      oscillator.stop(start + duration);
     });
   } catch (error) {
     console.debug('Audio unavailable', error);
@@ -173,19 +183,19 @@ function home() {
   }
   screen(`<section class="card hero"><h1>Vocabulary Ninja</h1>
     <p>Word Up 400 · 16 units · 320 entries</p><div id="adventure" class="row"></div></section>
-    <div class="grid"><section class="card"><h2>Arcade</h2><p>Practice solo or run a class competition on this tablet.</p><div id="arcades" class="row"></div></section>
+    <div class="grid"><section class="card"><h2>아케이드</h2><p>혼자 연습하거나 친구들과 점수를 겨뤄 보세요.</p><div id="arcades" class="row"></div></section>
     <section class="card"><h2>Teacher dashboard</h2><p>Review student progress, mistakes, and class results.</p><div id="teachers"></div></section></div>`, null);
   get('adventure').append(button('Student adventure', () => chooseProfile(adventure), 'primary'));
-  get('arcades').append(button('Individual practice', () => chooseProfile(practiceMenu)),
+  get('arcades').append(button('아케이드 연습', () => chooseProfile(practiceMenu, true)),
     button('Class competition', classMenu));
   get('teachers').append(button('Open dashboard', dashboard));
 }
 
-function chooseProfile(next) {
-  screen(`<h1>Choose a student</h1><div id="profiles" class="row"></div>
-    <form id="add" class="card"><label for="newName">Student name
+function chooseProfile(next, korean = false) {
+  screen(`<h1>${korean ? '학생 선택' : 'Choose a student'}</h1><div id="profiles" class="row"></div>
+    <form id="add" class="card"><label for="newName">${korean ? '학생 이름' : 'Student name'}
     <input id="newName" maxlength="60" autocomplete="off" required></label>
-    <button class="primary">Open student profile</button></form>`);
+    <button class="primary">${korean ? '선택' : 'Open student profile'}</button></form>`);
   function select(name) {
     activeName = name;
     if (!profile()) {
@@ -337,7 +347,7 @@ function startLesson(unit, stage, practiceWords) {
     screen(`<section class="card"><h1>${correct} / ${entries.length}</h1>
       <p>${passes ? 'Passed' : 'Below 80%'} · +${earned} XP</p>
       <p>${advance ? ((stage === stages.length - 1) ? 'Unit complete.' : 'Next stage unlocked.') : ''}</p>
-      <p>${wrong.length ? 'Review: ' + wrong.map(escapeText).join(', ') : 'Every word correct!'}</p>
+      <p>${wrong.length ? '복습 · ' + wrong.map(escapeText).join(', ') : '모든 단어를 맞혔어요!'}</p>
       <div id="actions" class="row"></div></section>`, parent);
     get('actions').append(button('Try again', () => startLesson(unit, stage, practiceWords)),
       button(practiceWords ? 'Review list' : 'Adventure map', parent, 'primary'));
@@ -376,20 +386,47 @@ function renderMistakes(container, student, interactive) {
   }
 }
 
-function unitOptions(maximum = units.length - 1) {
-  return units.slice(0, maximum + 1).map((_, i) =>
-    `<option value="${i}">${escapeText(unitLabel(i))}</option>`).join('');
+function choiceButtons(container, value, labels, create) {
+  labels.forEach((label, index) => {
+    const item = create(label, index, () => {
+      value.value = index;
+      for (const choice of container.children) choice.setAttribute('aria-pressed', String(choice === item));
+    });
+    item.type = 'button';
+    item.setAttribute('aria-pressed', String(index === Number(value.value)));
+    container.append(item);
+  });
 }
 
-function gameOptions() {
-  return arcadeGames.map((game, index) => `<option value="${index}">${escapeText(game.name)}</option>`).join('');
+function arcadePicker(unit = 0, game = 0) {
+  return `<fieldset class="arcade-picker"><legend>단원 선택</legend>
+    <input type="hidden" id="unit" value="${unit}"><div id="unitButtons" class="unit-buttons"></div></fieldset>
+    <fieldset class="arcade-picker"><legend>게임 선택</legend>
+    <input type="hidden" id="game" value="${game}"><div id="gameButtons" class="game-buttons"></div></fieldset>`;
 }
 
-function practiceMenu() {
-  screen(`<h1>Individual practice</h1><p>${escapeText(profile().name)} · ${profile().xp} XP</p>
-    <form id="settings" class="card"><label>Vocabulary unit <select id="unit">${unitOptions()}</select></label>
-    <label>Arcade game <select id="game">${gameOptions()}</select></label>
-    <button class="primary">Continue</button></form>`, adventure);
+function setupArcadePicker() {
+  choiceButtons(get('unitButtons'), get('unit'), units.map((_, index) => String(index + 1) + '단원'),
+    (label, index, choose) => button(label, choose));
+  choiceButtons(get('gameButtons'), get('game'), arcadeGames, (game, index, choose) => {
+    const item = button('', choose, 'game-button');
+    const preview = document.createElement('canvas');
+    preview.width = 720;
+    preview.height = 432;
+    preview.setAttribute('aria-hidden', 'true');
+    const title = document.createElement('strong');
+    title.textContent = game.name;
+    item.append(preview, title);
+    arcadePreview(preview, index);
+    return item;
+  });
+}
+
+function practiceMenu(unit = 0, game = 0) {
+  screen(`<h1>아케이드 연습</h1><p>${escapeText(profile().name)} · ${profile().xp} XP</p>
+    <form id="settings" class="practice-menu">${arcadePicker(unit, game)}
+    <button class="primary">게임 방법 보기</button></form>`, home);
+  setupArcadePicker();
   get('settings').onsubmit = event => {
     event.preventDefault();
     practiceReady(Number(get('unit').value), Number(get('game').value));
@@ -397,15 +434,18 @@ function practiceMenu() {
 }
 
 function practiceReady(unit, game) {
-  screen(`<section class="card"><h1>${escapeText(arcadeGames[game].name)}</h1>
-    <p>${escapeText(unitLabel(unit))}</p><p>${escapeText(arcadeGames[game].instructions)}</p>
-    <p>10 rounds. Correct answers earn 100 points, plus a speed bonus. Each arcade hit costs 10 points.</p>
-    <div id="actions"></div></section>`, practiceMenu);
-  get('actions').append(button('Start practice', () =>
-    playArcade(unit, game, seedNow(), practiceMenu, result => {
+  const back = () => practiceMenu(unit, game);
+  screen(`<section class="card arcade-ready"><h1>${escapeText(arcadeGames[game].name)}</h1>
+    <p>${unit + 1}단원</p><canvas id="readyPreview" width="720" height="432" aria-hidden="true"></canvas>
+    <h2>게임 방법</h2><p>${escapeText(arcadeGames[game].instructions)}</p>
+    <p>10라운드. 정답은 100점이며 빨리 맞히면 보너스 점수를 받아요. 피격 시 10점이 줄어요.</p>
+    <div id="actions"></div></section>`, back);
+  arcadePreview(get('readyPreview'), game);
+  get('actions').append(button('연습 시작', () =>
+    playArcade(unit, game, seedNow(), back, result => {
       recordArcade(profile(), unit, game, result);
       save();
-      arcadeResult(result, () => practiceReady(unit, game), 'Play again', practiceMenu);
+      arcadeResult(result, () => practiceReady(unit, game), '다시 하기', back);
     }), 'primary'));
 }
 
@@ -420,11 +460,11 @@ function recordArcade(student, unit, game, result) {
 function classMenu() {
   screen(`<h1>Class competition</h1><p>Students take turns on this device. Everyone gets the same words, game layout and timing.</p>
     <div id="resume" class="row"></div><form id="classForm" class="card">
-    <label>Vocabulary unit <select id="unit">${unitOptions()}</select></label>
-    <label>Arcade game <select id="game">${gameOptions()}</select></label>
+    ${arcadePicker()}
     <fieldset><legend>Choose at least two students</legend><div id="roster"></div></fieldset>
     <div class="row"><button class="primary">Set up competition</button></div>
     <p id="classError" class="bad" role="alert"></p></form><div id="register" class="row"></div>`);
+  setupArcadePicker();
   if (competition) get('resume').append(button('Resume competition', classTurn, 'primary'));
   get('register').append(button('Add a student', () => chooseProfile(classMenu)));
   allProfiles().forEach(student => {
@@ -485,10 +525,10 @@ function playArcade(unit, game, seed, parent, done) {
   });
   tone('start');
   screen(`<div class="arcade-layout"><section><h1>${escapeText(arcadeGames[game].name)}</h1>
-    <p id="hud"></p><progress id="timer" max="1" value="1" aria-label="Round time"></progress>
-    <h2 id="prompt"></h2><div id="choices" class="arcade-choices"></div>
+    <p id="hud"></p><progress id="timer" max="1" value="1" aria-label="남은 시간"></progress>
+    <p class="game-instructions">${escapeText(arcadeGames[game].instructions)}</p><h2 id="prompt"></h2><div id="choices" class="arcade-choices"></div>
     <p id="feedback" class="feedback" aria-live="polite"></p></section>
-    <section class="arena"><canvas id="arena" width="720" height="432" aria-label="Arcade playing field"></canvas>
+    <section class="arena"><canvas id="arena" width="720" height="432" aria-label="게임 화면"></canvas>
     <div id="controls" class="controls"></div></section></div>`, parent, true);
   dispose = runArcade(game, questions, {
     canvas: get('arena'), controls: get('controls'), hud: get('hud'), timer: get('timer'),
@@ -500,9 +540,9 @@ function playArcade(unit, game, seed, parent, done) {
 }
 
 function arcadeResult(result, next, label, parent) {
-  screen(`<section class="card"><h1>${result.points} points</h1>
-    <p>${result.correct} of ${result.total} words · ${result.hits} arcade hits · ${(result.ms / 1000).toFixed(1)} seconds</p>
-    <p>${result.wrong.length ? 'Review: ' + result.wrong.map(escapeText).join(', ') : 'Every word correct!'}</p>
+  screen(`<section class="card"><h1>${result.points}점</h1>
+    <p>${result.total}개 중 ${result.correct}개 정답 · 피격 ${result.hits}회 · ${(result.ms / 1000).toFixed(1)}초</p>
+    <p>${result.wrong.length ? '복습 · ' + result.wrong.map(escapeText).join(', ') : '모든 단어를 맞혔어요!'}</p>
     <div id="actions"></div></section>`, parent);
   get('actions').append(button(label, next, 'primary'));
 }
@@ -511,7 +551,7 @@ function rankings(meet, parent) {
   const ordered = meet.results.slice().sort((a, b) => b.points - a.points || a.ms - b.ms);
   screen(`<section class="card"><h1>Class rankings</h1>
     <p>${escapeText(unitLabel(meet.unit))} · ${escapeText(arcadeGames[meet.game].name)}</p>
-    <ol>${ordered.map(result => `<li><strong>${escapeText(result.name)}</strong> · ${result.points} points ·
+    <ol>${ordered.map(result => `<li><strong>${escapeText(result.name)}</strong> · ${result.points}점 ·
       ${result.correct}/${result.total} correct · ${(result.ms / 1000).toFixed(1)} s</li>`).join('')}</ol></section>`, parent);
 }
 
@@ -584,6 +624,8 @@ get('sound').onclick = () => {
 };
 get('introPlay').onclick = () => {
   get('intro').hidden = true;
+  document.body.classList.remove('opening');
+  get('brand').focus();
   tone('start');
 };
 home();

@@ -28,7 +28,7 @@ const { chromium } = require('playwright');
       localStorage.setItem('vn-sound', 'off');
     });
     await page.reload();
-    await button('Enter the dojo').click();
+    await button('모험 시작').click();
     const snapshot = () => page.evaluate(() => JSON.parse(JSON.stringify(state)));
     assert.equal((await snapshot()).profiles.Legacy.next, 6);
     assert.equal((await snapshot()).profiles.Legacy.xp, 190);
@@ -85,10 +85,19 @@ const { chromium } = require('playwright');
     await button('Review mistakes').click();
     assert.match(await page.locator('#review').innerText(), /missed/);
     await button('Vocabulary Ninja home').click();
-    await button('Individual practice').click();
+    await button('아케이드 연습').click();
     await button('Test student').click();
-    await page.locator('#game').selectOption('1');
-    await button('Continue').click();
+    assert.equal(await page.locator('#gameButtons canvas').count(), 6);
+    await button('단어 미로').click();
+    await button('게임 방법 보기').click();
+    assert.match(await page.locator('.arcade-ready').innerText(), /화살표/);
+    await button('연습 시작').click();
+    const mazePixel = await page.locator('#arena').evaluate(canvas =>
+      Array.from(canvas.getContext('2d').getImageData(20, 40, 1, 1).data));
+    assert.deepEqual(mazePixel, [52, 75, 136, 255]);
+    await button('‹ 뒤로').click();
+    await button('버블 팝').click();
+    await button('게임 방법 보기').click();
 
     // Drive real animation callbacks with a deterministic clock, preserving the Canvas and input code.
     await page.evaluate(() => {
@@ -104,7 +113,7 @@ const { chromium } = require('playwright');
         }
       };
     });
-    await button('Start practice').click();
+    await button('연습 시작').click();
     async function playBubbles(allCorrect) {
       await page.evaluate(allCorrect => {
         for (let i = 0; i < 10; i++) {
@@ -120,12 +129,12 @@ const { chromium } = require('playwright');
       }, allCorrect);
     }
     await playBubbles(true);
-    assert.match(await page.locator('main').innerText(), /10 of 10 words/);
+    assert.match(await page.locator('main').innerText(), /10개 중 10개 정답/);
     await button('Vocabulary Ninja home').click();
     await button('Class competition').click();
     await page.getByLabel('Legacy', { exact: true }).check();
     await page.getByLabel('Test student', { exact: true }).check();
-    await page.locator('#game').selectOption('1');
+    await button('버블 팝').click();
     await button('Set up competition').click();
     await button('Start turn').click();
     await playBubbles(false);
@@ -135,7 +144,7 @@ const { chromium } = require('playwright');
     await button('Class rankings').click();
     assert.match(await page.locator('ol li').first().innerText(), /^Test student/);
     await page.reload();
-    await button('Enter the dojo').click();
+    await button('모험 시작').click();
     saved = await snapshot();
     assert.equal(saved.profiles['Test student'].next, 5);
     assert.equal(saved.profiles['Test student'].history.length, 8);
