@@ -1,0 +1,3 @@
+package com.realenglish.vocabularyninja;
+import android.app.Activity;import android.os.Bundle;import android.webkit.WebView;
+public class MainActivity extends Activity {void immersive(){getWindow().getDecorView().setSystemUiVisibility(5894);} public void onCreate(Bundle b){super.onCreate(b);immersive();getWindow().addFlags(128);WebView w=new WebView(this);w.getSettings().setJavaScriptEnabled(true);w.getSettings().setDomStorageEnabled(true);setContentView(w);w.loadUrl("file:///android_asset/game.html");}public void onWindowFocusChanged(boolean f){super.onWindowFocusChanged(f);if(f)immersive();}}
