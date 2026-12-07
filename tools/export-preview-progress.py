@@ -11,7 +11,10 @@ import plyvel
 
 
 PACKAGE = "com.realenglish.vocabularyninja"
-LEVELDB = Path("app_webview/Default/Local Storage/leveldb")
+LEVELDB_PATHS = (
+    "app_webview/Default/Local Storage/leveldb",
+    "app_webview/Local Storage/leveldb",
+)
 LEGACY_KEYS = {"vn2", "records"}
 
 
@@ -25,9 +28,16 @@ def decode(value):
 
 def export_progress(adb):
     subprocess.run([*adb, "shell", "am", "force-stop", PACKAGE], check=True)
-    archive = subprocess.check_output(
-        [*adb, "exec-out", "run-as", PACKAGE, "tar", "-cf", "-", "-C", str(LEVELDB), "."]
-    )
+    for database_path in LEVELDB_PATHS:
+        copy = subprocess.run(
+            [*adb, "exec-out", "run-as", PACKAGE, "tar", "-cf", "-", "-C", database_path, "."],
+            capture_output=True,
+        )
+        if copy.returncode == 0 and tarfile.is_tarfile(io.BytesIO(copy.stdout)):
+            archive = copy.stdout
+            break
+    else:
+        raise RuntimeError("Could not copy the preview WebView database")
     with tempfile.TemporaryDirectory() as directory:
         with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
             for member in tar:

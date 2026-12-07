@@ -43,3 +43,8 @@ jobs:
         with:
           name: VocabularyNinja
           path: VocabularyNinja.apk
+      - uses: actions/upload-artifact@v4
+        if: ${{ hashFiles('VocabularyNinja.apk') == '' }}
+        with:
+          name: VocabularyNinja-unsigned
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
