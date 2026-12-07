@@ -62,7 +62,7 @@ class WebView:
         return result['result'].get('value')
 
     def tap(self, text):
-        node = f"Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === {json.dumps(text)} && b.offsetWidth)"
+        node = f"Array.from(document.querySelectorAll('button')).find(b => (b.querySelector('.game-wordmark strong') || b).textContent.trim() === {json.dumps(text)} && b.offsetWidth)"
         # Use Android's actual touch events rather than invoking HTMLElement.click.
         centers = self.js(f"""(() => {{
             const button = {node};
