@@ -1,0 +1,33 @@
+name: Publish Vocabulary Ninja 3.2 standalone
+on:
+  push:
+    branches: [distribution/v3.2]
+    paths: [VocabularyNinja.apk]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Verify standalone package and signing certificate
+        run: |
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify --verbose --print-certs VocabularyNinja.apk |
+            grep -Fx 'Signer #1 certificate SHA-256 digest: 6b7ce40c94963da94f59782e01b8d035a23a400422b4a6cf57a51eeceb57d6eb'
+          "$tools/aapt" dump badging VocabularyNinja.apk |
+            grep "^package: name='com.realenglish.vocabularyninja.standalone' versionCode='6' versionName='3.2'"
+      - name: Upload and publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view v3.2 >/dev/null 2>&1; then
+            gh release create v3.2 --draft --target "$(git rev-parse HEAD^)" \
+              --title 'Vocabulary Ninja 3.2 (Standalone)' --notes-file RELEASE.md --latest=false
+          fi
+          gh release upload v3.2 VocabularyNinja.apk
+          gh release edit v3.2 --draft=false --latest=false
