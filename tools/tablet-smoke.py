@@ -111,7 +111,7 @@ if len(sys.argv) == 4:
 print(adb('install', '-r', sys.argv[1]), flush=True)
 app = WebView()
 retry(lambda: app.js("typeof arcadeGames !== 'undefined' && !!document.querySelector('#introPlay')"), 'offline scripts')
-assert app.js("units.reduce((sum, unit) => sum + unit.words.length, 0)") == 320
+assert app.js("units.reduce((sum, unit) => sum + unit.words.length, 0)") == 960
 app.tap('모험 시작 →')
 app.tap('아케이드 연습 →')
 app.js("document.getElementById('newName').value = 'Stock WebView Student'")

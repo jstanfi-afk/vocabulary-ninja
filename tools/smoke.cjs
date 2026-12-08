@@ -1,5 +1,6 @@
 // Run with Playwright installed and CHROMIUM pointing to a Chromium executable.
 const assert = require('node:assert/strict');
+const { expect } = require('playwright/test');
 const { readFile } = require('node:fs/promises');
 const { resolve } = require('node:path');
 const { chromium } = require('playwright');
@@ -32,7 +33,7 @@ const { chromium } = require('playwright');
     const snapshot = () => page.evaluate(() => JSON.parse(JSON.stringify(state)));
     assert.equal((await snapshot()).profiles.Legacy.next, 6);
     assert.equal((await snapshot()).profiles.Legacy.xp, 190);
-    assert.equal(await page.evaluate(() => units.reduce((n, unit) => n + unit.words.length, 0)), 320);
+    assert.equal(await page.evaluate(() => units.reduce((n, unit) => n + unit.words.length, 0)), 960);
 
     await button('Student adventure').click();
     await page.getByLabel('Student name').fill('Test student');
@@ -41,14 +42,14 @@ const { chromium } = require('playwright');
     await page.locator('summary').nth(1).click();
     assert(await page.locator('details').nth(1).locator('button').first().isDisabled());
     await button('1. Korean → English').first().click();
-    async function answerRound(stage, correctCount) {
+    async function answerRound(stage, correctCount, unit = 0) {
       for (let i = 0; i < 20; i++) {
-        const expected = await page.evaluate(stage => {
+        const expected = await page.evaluate(({ stage, unit }) => {
           const text = document.querySelector('.question h1').textContent;
           const field = [1, 1, 0, 0, 2][stage];
-          const word = units[0].words.find(entry => entry[field] === text);
+          const word = units[unit].words.find(entry => entry[field] === text);
           return word[[0, 0, 1, 2, 0][stage]];
-        }, stage);
+        }, { stage, unit });
         if (stage === 4) {
           await page.getByLabel('English word').fill(i < correctCount ? expected : 'wrong');
           await button('Check spelling').click();
@@ -60,7 +61,9 @@ const { chromium } = require('playwright');
             await button(other).click();
           }
         }
-        await button(i < 19 ? 'Next word' : 'See results').click();
+        if (i >= correctCount) await button(i < 19 ? 'Next word' : 'See results').click();
+        else if (i < 19) await expect(page.getByText('Word ' + (i + 2) + ' of 20', { exact: true })).toBeVisible();
+        else await expect(button('Adventure map')).toBeVisible();
       }
     }
     await answerRound(0, 15);
@@ -81,6 +84,17 @@ const { chromium } = require('playwright');
     assert.equal(saved.profiles['Test student'].history[0].wrong.length, 5);
     assert(!(await page.locator('details').nth(1).locator('button').first().isDisabled()));
 
+    for (const [level, unit, title] of [['800', 16, 'Home'], ['1200', 32, 'Books and Stories']]) {
+      await button('Word Up ' + level).click();
+      assert.match(await page.locator('summary').first().innerText(), new RegExp('Unit 1 · ' + title));
+      await button('1. Korean → English').first().click();
+      await answerRound(0, 20, unit);
+      await button('Adventure map').click();
+      assert.equal((await snapshot()).profiles['Test student'].bookProgress[level], 1);
+      assert.equal((await snapshot()).profiles['Test student'].next, 5);
+    }
+    await button('Word Up 400').click();
+
     await page.setViewportSize({ width: 1200, height: 720 });
     await button('Review mistakes').click();
     assert.match(await page.locator('#review').innerText(), /missed/);
@@ -88,6 +102,10 @@ const { chromium } = require('playwright');
     await button('아케이드 연습 →').click();
     await button('Test student').click();
     assert.equal(await page.locator('#gameButtons canvas').count(), 6);
+    await button('Word Up 1200').click();
+    await button('9단원').click();
+    assert.equal(await page.locator('#unit').inputValue(), '40');
+    await button('Word Up 400').click();
     await button('단어 미로').click();
     await button('게임 방법 보기').click();
     assert.match(await page.locator('.arcade-ready').innerText(), /화살표/);
@@ -160,13 +178,13 @@ const { chromium } = require('playwright');
     await button('모험 시작').click();
     saved = await snapshot();
     assert.equal(saved.profiles['Test student'].next, 5);
-    assert.equal(saved.profiles['Test student'].history.length, 8);
+    assert.equal(saved.profiles['Test student'].history.length, 10);
     assert.equal(saved.competitions.length, 1);
     await button('Open dashboard').click();
-    await page.getByText('Test student · 1/16 units', { exact: false }).click();
+    await page.getByText('Test student · 1/48 units', { exact: false }).click();
     assert.match(await page.locator('main').innerText(), /Flawless round/);
     assert.deepEqual(errors, []);
-    console.log('PASS: offline launch, 320 entries, legacy migration, 75% failure and 80% pass, five stages, unit gating, mistakes, practice, class ranking, persistence and teacher dashboard');
+    console.log('PASS: offline launch, 960 entries, legacy migration, 75% failure and 80% pass, five stages, unit gating, mistakes, practice, class ranking, persistence and teacher dashboard');
   } finally {
     await browser.close();
   }

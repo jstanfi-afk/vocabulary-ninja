@@ -10,7 +10,18 @@ const get = id => document.getElementById(id);
 const escapeText = value => String(value).replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const normalize = text => text.normalize('NFKC').toLowerCase().trim().replace(/\s+/g, ' ');
-const unitLabel = index => 'Unit ' + (index + 1) + ' · ' + units[index].title;
+const books = ['400', '800', '1200'].map(level => {
+  const start = units.findIndex(unit => (unit.book || '400') === level);
+  const length = units.filter(unit => (unit.book || '400') === level).length;
+  return { level, start, length };
+}).filter(book => book.length);
+const bookOf = index => books.find(book => index >= book.start && index < book.start + book.length);
+const unitLabel = index => {
+  const book = bookOf(index);
+  return 'Word Up ' + book.level + ' · Unit ' + (index - book.start + 1) + ' · ' + units[index].title;
+};
+const progressIn = (student, book) => book.level === '400' ? student.next : (student.bookProgress?.[book.level] ?? 0);
+const totalProgress = student => books.reduce((sum, book) => sum + progressIn(student, book), 0);
 const accepted = (correct, total) => correct * 5 >= total * 4;
 const attempts = profile => Array.isArray(profile.history) ? profile.history : [];
 const allProfiles = () => Object.values(state.profiles);
@@ -69,7 +80,11 @@ function restoreState(snapshot) {
   }
   for (const [name, profile] of Object.entries(snapshot.profiles)) {
     if (profile?.name !== name || !Array.isArray(profile.history) ||
-        !Number.isInteger(profile.next) || profile.next < 0 || profile.next > units.length * stages.length ||
+        !Number.isInteger(profile.next) || profile.next < 0 || profile.next > books[0].length * stages.length ||
+        books.slice(1).some(book => {
+          const progress = progressIn(profile, book);
+          return !Number.isInteger(progress) || progress < 0 || progress > book.length * stages.length;
+        }) ||
         !Number.isFinite(profile.xp) ||
         profile.history.some(item => !item || typeof item.title !== 'string' ||
           !Array.isArray(item.wrong) || item.wrong.some(word => typeof word !== 'string'))) {
@@ -183,7 +198,7 @@ function home() {
     return;
   }
   screen(`<section class="card hero"><h1>Vocabulary Ninja</h1>
-    <p>Word Up 400 · 16 units · 320 entries</p><div id="adventure" class="row"></div></section>
+    <p>Word Up 400, 800 &amp; 1200 · 48 units · 960 entries</p><div id="adventure" class="row"></div></section>
     <div class="grid"><section class="card"><h2>아케이드</h2><p>혼자 연습하거나 친구들과 점수를 겨뤄 보세요.</p><div id="arcades" class="row"></div></section>
     <section class="card"><h2>Teacher dashboard</h2><p>Review student progress, mistakes, and class results.</p><div id="teachers"></div></section></div>`, null);
   get('adventure').append(button('Student adventure', () => chooseProfile(adventure), 'primary'));
@@ -217,38 +232,44 @@ function chooseProfile(next, korean = false) {
 }
 
 function badges(student) {
-  const finished = Math.floor(student.next / stages.length);
   const badges = [];
-  if (student.next) badges.push('First stripe');
-  if (finished) badges.push('Unit champion');
+  if (totalProgress(student)) badges.push('First stripe');
+  if (books.some(book => progressIn(student, book) >= stages.length)) badges.push('Unit champion');
   if (attempts(student).some(item => item.total >= 10 && item.correct === item.total && item.kind === 'lesson')) badges.push('Flawless round');
   if (student.xp >= 1000) badges.push('1,000 XP');
-  if (finished >= units.length) badges.push('Word Up Master');
+  if (student.next >= books[0].length * stages.length) badges.push('Word Up Master');
   if (attempts(student).some(item => item.kind === 'arcade' && item.correct === item.total)) badges.push('Arcade ace');
   return badges;
 }
 
-function adventure() {
+function adventure(book = books[0]) {
   const student = profile();
-  const current = Math.min(units.length - 1, Math.floor(student.next / stages.length));
+  const progress = progressIn(student, book);
+  const current = Math.min(book.length - 1, Math.floor(progress / stages.length));
   screen(`<h1>${escapeText(student.name)}’s adventure</h1>
-    <p><strong class="mint">${student.xp} XP</strong> · ${Math.floor(student.next / stages.length)} of ${units.length} units complete</p>
+    <p><strong class="mint">${student.xp} XP</strong> · ${Math.floor(progress / stages.length)} of ${book.length} units complete</p>
     <p>Score at least 80% on each stage to unlock the next stage and unit.</p>
     <p>${badges(student).map(escapeText).join(' · ')}</p><div id="actions" class="row"></div>
-    <div id="map"></div>`);
+    <div id="bookTabs" class="row"></div><div id="map"></div>`);
   get('actions').append(button('Review mistakes', () => review(student)), button('Arcade practice', practiceMenu));
-  units.forEach((unit, index) => {
+  for (const option of books) {
+    const tab = button('Word Up ' + option.level, () => adventure(option), option === book ? 'primary' : '');
+    tab.setAttribute('aria-pressed', String(option === book));
+    get('bookTabs').append(tab);
+  }
+  units.slice(book.start, book.start + book.length).forEach((unit, localIndex) => {
+    const index = book.start + localIndex;
     const details = document.createElement('details');
-    const first = index * stages.length;
-    details.open = index === current;
-    const status = student.next >= first + stages.length ? ' · Complete' :
-      student.next < first ? ' · Locked' : '';
+    const first = localIndex * stages.length;
+    details.open = localIndex === current;
+    const status = progress >= first + stages.length ? ' · Complete' :
+      progress < first ? ' · Locked' : '';
     details.innerHTML = `<summary>${escapeText(unitLabel(index) + status)}</summary><div class="row"></div>`;
     stages.forEach((title, stage) => {
       const position = first + stage;
-      const label = (stage + 1) + '. ' + title + (position < student.next ? ' ✓' : '');
-      const action = button(label, () => startLesson(index, stage), position === student.next ? 'primary' : '');
-      action.disabled = position > student.next;
+      const label = (stage + 1) + '. ' + title + (position < progress ? ' ✓' : '');
+      const action = button(label, () => startLesson(index, stage), position === progress ? 'primary' : '');
+      action.disabled = position > progress;
       details.lastElementChild.append(action);
     });
     get('map').append(details);
@@ -277,16 +298,20 @@ function lessonQuestion(entry, bank, stage) {
   const correct = entry[field];
   const traps = stage === 1 ? spellingTraps(word) :
     [...new Set(bank.map(option => option[field]))].filter(option => option !== correct);
-  return { prompt, correct, part, options: shuffle([correct, ...shuffle(traps).slice(0, 3)]) };
+  const clue = stage <= 1 && bank.some(other => other[0] !== word && other[1] === korean)
+    ? definition : '';
+  return { prompt, correct, part, clue, options: shuffle([correct, ...shuffle(traps).slice(0, 3)]) };
 }
 
 function startLesson(unit, stage, practiceWords) {
-  if (!practiceWords && unit * stages.length + stage > profile().next) return;
   const student = profile();
+  const book = bookOf(unit);
+  const stagePosition = (unit - book.start) * stages.length + stage;
+  if (!practiceWords && stagePosition > progressIn(student, book)) return;
   const entries = shuffle(practiceWords || units[unit].words);
   if (!entries.length) return;
   const title = practiceWords ? 'Mistake review' : stages[stage];
-  const parent = practiceWords ? () => review(student) : adventure;
+  const parent = practiceWords ? () => review(student) : () => adventure(book);
   const wrong = [];
   let position = 0;
   let correct = 0;
@@ -297,7 +322,7 @@ function startLesson(unit, stage, practiceWords) {
     const question = lessonQuestion(entry, units[unit].words, stage);
     screen(`<section class="card question"><p>${escapeText(unitLabel(unit))} · ${escapeText(title)}</p>
       <progress value="${position}" max="${entries.length}"></progress><p>Word ${position + 1} of ${entries.length}</p>
-      <h1>${escapeText(question.prompt)}</h1><p>${escapeText(question.part)}${stage === 4 ? ' · ' + escapeText(entry[1]) : ''}</p>
+      <h1>${escapeText(question.prompt)}</h1><p>${escapeText(question.part)}${question.clue ? ' · ' + escapeText(question.clue) : ''}${stage === 4 ? ' · ' + escapeText(entry[1]) : ''}</p>
       <div id="answers"></div><p id="feedback" class="feedback" aria-live="polite"></p>
       <div id="continue" class="row"></div></section>`, parent);
     let answered = false;
@@ -328,25 +353,36 @@ function startLesson(unit, stage, practiceWords) {
       get('feedback').textContent = ok ? 'Correct!' : 'Correct answer: ' + question.correct;
       get('feedback').className = 'feedback ' + (ok ? 'mint' : 'bad');
       const last = position + 1 === entries.length;
-      get('continue').append(button(last ? 'See results' : 'Next word', () => {
+      const advance = () => {
         position++;
         if (last) finish();
         else draw();
-      }, 'primary'));
+      };
+      if (ok) {
+        const timer = setTimeout(advance, 500);
+        dispose = () => clearTimeout(timer);
+      } else {
+        get('continue').append(button(last ? 'See results' : 'Next word', advance, 'primary'));
+      }
     }
   }
 
   function finish() {
     const passes = accepted(correct, entries.length);
-    const position = unit * stages.length + stage;
-    const advance = !practiceWords && passes && position === student.next;
+    const advance = !practiceWords && passes && stagePosition === progressIn(student, book);
     const earned = correct * 10;
     student.xp += earned;
     student.history.push({
       unit, title, correct, total: entries.length, wrong,
       kind: practiceWords ? 'review' : 'lesson', date: Date.now()
     });
-    if (advance) student.next++;
+    if (advance) {
+      if (book.level === '400') student.next++;
+      else {
+        student.bookProgress = { ...student.bookProgress,
+          [book.level]: progressIn(student, book) + 1 };
+      }
+    }
     save();
     tone(passes ? 'win' : 'wrong');
     screen(`<section class="card"><h1>${correct} / ${entries.length}</h1>
@@ -371,7 +407,7 @@ function mistakes(student) {
 }
 
 function review(student) {
-  screen('<h1>Review mistakes</h1><div id="review"></div>', adventure);
+  screen('<h1>Review mistakes</h1><div id="review"></div>', () => adventure());
   renderMistakes(get('review'), student, true);
 }
 
@@ -391,28 +427,43 @@ function renderMistakes(container, student, interactive) {
   }
 }
 
-function choiceButtons(container, value, labels, create) {
+function choiceButtons(container, value, labels, create, offset = 0) {
   labels.forEach((label, index) => {
     const item = create(label, index, () => {
-      value.value = index;
+      value.value = index + offset;
       for (const choice of container.children) choice.setAttribute('aria-pressed', String(choice === item));
     });
     item.type = 'button';
-    item.setAttribute('aria-pressed', String(index === Number(value.value)));
+    item.setAttribute('aria-pressed', String(index + offset === Number(value.value)));
     container.append(item);
   });
 }
 
 function arcadePicker(unit = 0, game = 0) {
   return `<fieldset class="arcade-picker"><legend>단원 선택</legend>
-    <input type="hidden" id="unit" value="${unit}"><div id="unitButtons" class="unit-buttons"></div></fieldset>
+    <input type="hidden" id="unit" value="${unit}"><div id="arcadeBooks" class="row"></div><div id="unitButtons" class="unit-buttons"></div></fieldset>
     <fieldset class="arcade-picker"><legend>게임 선택</legend>
     <input type="hidden" id="game" value="${game}"><div id="gameButtons" class="game-buttons"></div></fieldset>`;
 }
 
 function setupArcadePicker() {
-  choiceButtons(get('unitButtons'), get('unit'), units.map((_, index) => String(index + 1) + '단원'),
-    (label, index, choose) => button(label, choose));
+  const selection = get('unit');
+  const drawUnits = book => {
+    get('unitButtons').textContent = '';
+    get('arcadeBooks').textContent = '';
+    for (const option of books) {
+      const tab = button('Word Up ' + option.level, () => {
+        selection.value = option.start;
+        drawUnits(option);
+      }, option === book ? 'primary' : '');
+      tab.type = 'button';
+      tab.setAttribute('aria-pressed', String(option === book));
+      get('arcadeBooks').append(tab);
+    }
+    choiceButtons(get('unitButtons'), selection, Array.from({ length: book.length }, (_, i) => (i + 1) + '단원'),
+      (label, index, choose) => button(label, choose), book.start);
+  };
+  drawUnits(bookOf(Number(selection.value)));
   choiceButtons(get('gameButtons'), get('game'), arcadeGames, (game, index, choose) => {
     const item = button('', choose, 'game-button');
     const preview = document.createElement('canvas');
@@ -448,7 +499,7 @@ function practiceMenu(unit = 0, game = 0) {
 function practiceReady(unit, game) {
   const back = () => practiceMenu(unit, game);
   screen(`<section class="card arcade-ready"><h1>${escapeText(arcadeGames[game].name)}</h1>
-    <p>${unit + 1}단원</p><canvas id="readyPreview" width="720" height="432" aria-hidden="true"></canvas>
+    <p>${escapeText(unitLabel(unit))}</p><canvas id="readyPreview" width="720" height="432" aria-hidden="true"></canvas>
     <h2>게임 방법</h2><p>${escapeText(arcadeGames[game].instructions)}</p>
     <p>10라운드. 정답은 100점이며 빨리 맞히면 보너스 점수를 받아요. 피격 시 10점이 줄어요.</p>
     <div id="actions"></div></section>`, back);
@@ -531,7 +582,7 @@ function playArcade(unit, game, seed, parent, done) {
   const random = randomFrom(seed);
   const bank = units[unit].words;
   const questions = shuffle(bank, random).slice(0, 10).map(entry => {
-    const wrong = [...new Set(bank.map(word => word[0]))].filter(word => word !== entry[0]);
+    const wrong = [...new Set(bank.filter(word => word[0] !== entry[0] && word[1] !== entry[1]).map(word => word[0]))];
     const options = shuffle([entry[0], ...shuffle(wrong, random).slice(0, 3)], random);
     return { entry, options, answer: options.indexOf(entry[0]), seed: (random() * 4294967296) >>> 0 };
   });
@@ -576,11 +627,11 @@ function dashboard() {
   if (!allProfiles().length) get('students').innerHTML = '<p>No student profiles yet.</p>';
   for (const student of allProfiles()) {
     const details = document.createElement('details');
-    const progress = Math.floor(student.next / stages.length);
+    const progress = books.reduce((sum, book) => sum + Math.floor(progressIn(student, book) / stages.length), 0);
     const lessonPasses = student.history.filter(item => item.total && item.kind === 'lesson' &&
       accepted(item.correct, item.total)).length;
     details.innerHTML = `<summary>${escapeText(student.name)} · ${progress}/${units.length} units · ${student.xp} XP</summary>
-      <p>${student.next}/${units.length * stages.length} stages · ${lessonPasses} passing lesson attempts · ${student.history.length} activity records</p>
+      <p>${totalProgress(student)}/${units.length * stages.length} stages · ${lessonPasses} passing lesson attempts · ${student.history.length} activity records</p>
       <p>Achievements: ${escapeText(badges(student).join(' · ') || 'None yet')}</p><h3>Mistakes by unit</h3>
       <div class="mistakes"></div><h3>Activity history</h3>
       <ul>${student.history.slice().reverse().map(item =>

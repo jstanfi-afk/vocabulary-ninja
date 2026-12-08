@@ -1,4 +1,4 @@
-"""Convert the Word Up 400 workbook to the Android app's offline course data."""
+"""Convert Word Up workbooks to the Android app's offline course data."""
 import argparse
 import json
 import re
@@ -8,7 +8,12 @@ from openpyxl import load_workbook
 
 
 def import_units(path):
-    sheet = load_workbook(path, read_only=True, data_only=True)["Word Up 400"]
+    workbook = load_workbook(path, read_only=True, data_only=True)
+    sheet = workbook.active
+    title = re.fullmatch(r"Word Up (400|800|1200)", sheet.title)
+    if not title:
+        raise ValueError(f"Unexpected worksheet title: {sheet.title}")
+    book = title[1]
     units = []
     for number, word, part, definition, korean in sheet.values:
         heading = re.fullmatch(r"Unit \d+\. (.+)", str(number))
@@ -24,13 +29,21 @@ def import_units(path):
             words.append([word.strip(), korean.strip(), definition.strip(), part.strip()])
     if len(units) != 16 or any(len(unit["words"]) != 20 for unit in units):
         raise ValueError("Expected 16 units with 20 vocabulary entries each")
+    if book != "400":
+        for unit in units:
+            unit["book"] = book
+    workbook.close()
     return units
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("workbook", type=Path)
+    parser.add_argument("workbooks", nargs="+", type=Path)
     args = parser.parse_args()
     assets = Path(__file__).resolve().parents[1] / "app/src/main/assets"
-    data = json.dumps(import_units(args.workbook), ensure_ascii=False, indent=2)
+    books = [import_units(path) for path in args.workbooks]
+    levels = [book[0].get("book", "400") for book in books]
+    if levels not in (["400"], ["400", "800", "1200"]):
+        parser.error("Supply the 400 workbook alone or all three in 400, 800, 1200 order")
+    data = json.dumps([unit for book in books for unit in book], ensure_ascii=False, indent=2)
     (assets / "words.js").write_text(f"const units = {data};\n", encoding="utf-8")
