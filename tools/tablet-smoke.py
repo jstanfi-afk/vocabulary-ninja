@@ -96,7 +96,18 @@ print(adb('shell', 'dumpsys', 'webviewupdate').splitlines()[1], flush=True)
 adb('shell', 'wm', 'dismiss-keyguard')
 adb('shell', 'svc', 'wifi', 'disable')
 adb('shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0')
-adb('shell', 'wm', 'user-rotation', 'lock', '0')
+adb('shell', 'wm', 'size', '900x1440')
+if len(sys.argv) == 4:
+    print(adb('install', '-r', sys.argv[2]), flush=True)
+    print(adb('install', '-r', sys.argv[3]), flush=True)
+    original = 'com.realenglish.vocabularyninja'
+    standalone = 'com.realenglish.vocabularyninja.standalone'
+    for package in (original, standalone):
+        assert adb('shell', 'pm', 'path', package).startswith('package:'), package
+        component = package + '/com.realenglish.vocabularyninja.MainActivity'
+        result = adb('shell', 'am', 'start', '-W', '-n', component)
+        assert 'Status: ok' in result, result
+    print('PASS: both published APKs install and launch side by side', flush=True)
 print(adb('install', '-r', sys.argv[1]), flush=True)
 app = WebView()
 retry(lambda: app.js("typeof arcadeGames !== 'undefined' && !!document.querySelector('#introPlay')"), 'offline scripts')
@@ -107,9 +118,12 @@ app.js("document.getElementById('newName').value = 'Stock WebView Student'")
 app.tap('선택')
 games = app.js('arcadeGames.map(game => game.name)')
 assert len(games) == 6
-for rotation in ('0', '1'):
-    adb('shell', 'wm', 'user-rotation', 'lock', rotation)
-    retry(lambda: app.js('innerWidth > innerHeight') == (rotation == '1'), 'tablet rotation')
+# Set the display dimensions directly so this tests WebView relayout even on
+# headless emulator images that ignore rotation settings or sensor events.
+for label, size in [('portrait', '900x1440'), ('landscape', '1440x900')]:
+    adb('shell', 'wm', 'size', size)
+    retry(lambda: app.js('innerWidth > innerHeight') == (label == 'landscape'),
+          f'{label} tablet viewport')
     app.offset = None
     for index, name in enumerate(games):
         app.tap(name)
@@ -128,7 +142,7 @@ for rotation in ('0', '1'):
         if index != 1:
             app.tap('←')
         app.tap('‹ 뒤로')
-    print(f'PASS: six games render offline with tablet controls, rotation {rotation}', flush=True)
+    print(f'PASS: six games render offline with tablet controls, {label}', flush=True)
 app.ws.close()
 print(adb('install', '-r', sys.argv[1]), flush=True)
 app = WebView()

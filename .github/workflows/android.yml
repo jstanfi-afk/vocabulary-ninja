@@ -42,7 +42,10 @@ jobs:
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -skin 900x1440 -dpi-device 160
           disable-animations: true
-          script: python3 tools/tablet-smoke.py app/build/outputs/apk/debug/app-debug.apk
+          script: |
+            curl -fsSL https://github.com/jstanfi-afk/vocabulary-ninja/releases/download/v3.0.1/VocabularyNinja.apk -o /tmp/original.apk
+            curl -fsSL https://github.com/jstanfi-afk/vocabulary-ninja/releases/download/v3.1/VocabularyNinja.apk -o /tmp/standalone.apk
+            python3 tools/tablet-smoke.py app/build/outputs/apk/debug/app-debug.apk /tmp/original.apk /tmp/standalone.apk
       - name: Sign release when a signing key is configured
         env:
           VN_KEY_BASE64: ${{ secrets.VN_KEY_BASE64 }}
