@@ -9,7 +9,7 @@ from urllib.request import urlopen
 
 from websocket import create_connection
 
-PACKAGE = 'com.realenglish.vocabularyninja.preview'
+PACKAGE = 'com.realenglish.vocabularyninja.standalone.preview'
 
 
 def adb(*args):
