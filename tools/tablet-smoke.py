@@ -96,7 +96,7 @@ print(adb('shell', 'dumpsys', 'webviewupdate').splitlines()[1], flush=True)
 adb('shell', 'wm', 'dismiss-keyguard')
 adb('shell', 'svc', 'wifi', 'disable')
 adb('shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0')
-adb('shell', 'settings', 'put', 'system', 'user_rotation', '0')
+adb('shell', 'wm', 'user-rotation', 'lock', '0')
 print(adb('install', '-r', sys.argv[1]), flush=True)
 app = WebView()
 retry(lambda: app.js("typeof arcadeGames !== 'undefined' && !!document.querySelector('#introPlay')"), 'offline scripts')
@@ -108,7 +108,7 @@ app.tap('선택')
 games = app.js('arcadeGames.map(game => game.name)')
 assert len(games) == 6
 for rotation in ('0', '1'):
-    adb('shell', 'settings', 'put', 'system', 'user_rotation', rotation)
+    adb('shell', 'wm', 'user-rotation', 'lock', rotation)
     retry(lambda: app.js('innerWidth > innerHeight') == (rotation == '1'), 'tablet rotation')
     app.offset = None
     for index, name in enumerate(games):
