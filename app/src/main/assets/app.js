@@ -451,8 +451,9 @@ function renderMistakes(container, student, interactive) {
 }
 
 function unitOptions(maximum = units.length - 1) {
-  return units.slice(0, maximum + 1).map((_, i) =>
-    `<option value="${i}">${escapeText(unitLabel(i))}</option>`).join('');
+  return availableBooks().map(book => '<optgroup label="Word Up ' + book + '">' +
+    units.slice(0, maximum + 1).map((_, i) => bookOf(i) === book ?
+      '<option value="' + i + '">' + escapeText('Unit ' + (i - offsetOf(book) + 1) + ' · ' + units[i].title) + '</option>' : '').join('') + '</optgroup>').join('');
 }
 
 function gameOptions() {
@@ -636,21 +637,35 @@ window.receiveProgressBackup = raw => {
   try {
     const snapshot = JSON.parse(raw);
     if (snapshot && snapshot.kind === 'vocabulary-ninja-course-pack') {
+      const previousPack = coursePack;
       applyCoursePack(snapshot);
-      localStorage.setItem(coursePackKey, JSON.stringify(snapshot));
+      try { localStorage.setItem(coursePackKey, JSON.stringify(snapshot)); }
+      catch (error) {
+        if (previousPack) applyCoursePack(previousPack);
+        else { units.splice(baseUnitCount); coursePack = null; selectedBook = '400'; }
+        throw error;
+      }
+      importMode = 'backup';
       home();
       alert('Word Up 800 and 1200 are ready. Existing student records are unchanged.');
       return;
     }
     if (importMode === 'courses') throw Error('Select a course pack JSON file');
-    if (snapshot && snapshot.coursePack) {
-      applyCoursePack(snapshot.coursePack);
-      localStorage.setItem(coursePackKey, JSON.stringify(snapshot.coursePack));
+    const previousPack = coursePack;
+    let restored;
+    try {
+      if (snapshot && snapshot.coursePack) applyCoursePack(snapshot.coursePack);
+      restored = snapshot?.version === 1 ? restoreState(snapshot) :
+        { version: 1, profiles: loadLegacyProfiles(snapshot.vn2, snapshot.records),
+          competitions: [], competition: null };
+      if (snapshot?.version !== 1 && !snapshot?.vn2 && !snapshot?.records) throw new Error('Unrecognized backup');
+      if (snapshot.coursePack) localStorage.setItem(coursePackKey, JSON.stringify(snapshot.coursePack));
+    } catch (error) {
+      if (previousPack) applyCoursePack(previousPack);
+      else { units.splice(baseUnitCount); coursePack = null; selectedBook = '400'; }
+      throw error;
     }
-    const restored = snapshot?.version === 1 ? restoreState(snapshot) :
-      { version: 1, profiles: loadLegacyProfiles(snapshot.vn2, snapshot.records),
-        competitions: [], competition: null };
-    if (snapshot?.version !== 1 && !snapshot?.vn2 && !snapshot?.records) throw new Error('Unrecognized backup');
+    delete restored.coursePack;
     localStorage.setItem(storageKey, JSON.stringify(restored));
     state = restored;
     competition = state.competition;
