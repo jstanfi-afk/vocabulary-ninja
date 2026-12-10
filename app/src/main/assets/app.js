@@ -10,7 +10,60 @@ const get = id => document.getElementById(id);
 const escapeText = value => String(value).replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const normalize = text => text.normalize('NFKC').toLowerCase().trim().replace(/\s+/g, ' ');
-const unitLabel = index => 'Unit ' + (index + 1) + ' · ' + units[index].title;
+const baseUnitCount = units.length;
+const coursePackKey = 'vn-course-pack-v1';
+const bookIds = ['400','800','1200'];
+const bookOf = index => index < baseUnitCount ? '400' : index < baseUnitCount + 16 ? '800' : '1200';
+const offsetOf = book => book === '400' ? 0 : book === '800' ? baseUnitCount : baseUnitCount + 16;
+const unitLabel = index => 'Word Up ' + bookOf(index) + ' · Unit ' + (index - offsetOf(bookOf(index)) + 1) + ' · ' + units[index].title;
+const availableBooks = () => bookIds.filter(book => units[offsetOf(book)]);
+const bookSize = book => book === '400' ? baseUnitCount : 16;
+const bookProgress = (student, book) => book === '400' ? student.next : ((student.bookNext || {})[book] || 0);
+const totalProgress = student => availableBooks().reduce((sum, book) => sum + bookProgress(student, book), 0);
+const completeUnits = student => availableBooks().reduce((sum, book) => sum + Math.floor(bookProgress(student, book) / stages.length), 0);
+function advanceBook(student, book) {
+  if (book === '400') student.next++;
+  else {
+    if (!student.bookNext) student.bookNext = {};
+    student.bookNext[book] = bookProgress(student, book) + 1;
+  }
+}
+let coursePack = null;
+function applyCoursePack(pack) {
+  if (!pack || pack.kind !== 'vocabulary-ninja-course-pack' || pack.version !== 1 || !pack.books) throw Error('Invalid course pack');
+  for (const book of ['800','1200']) {
+    const list = pack.books[book];
+    if (!Array.isArray(list) || list.length !== 16) throw Error('Expected 16 units per book');
+    for (const unit of list) {
+      if (!unit || typeof unit.title !== 'string' || !Array.isArray(unit.words) || unit.words.length !== 20 ||
+          unit.words.some(row => !Array.isArray(row) || row.length !== 4 || row.some(x => typeof x !== 'string' || !x.trim()))) throw Error('Invalid vocabulary unit');
+      if (book === '1200' && (!Array.isArray(unit.sentences) || unit.sentences.length !== 20 ||
+          unit.sentences.some(q => !q || ['word','en','ko'].some(key => typeof q[key] !== 'string' || !q[key].trim()) || !q.en.includes('____')))) throw Error('Invalid sentence practice');
+    }
+  }
+  units.splice(baseUnitCount, units.length - baseUnitCount, ...pack.books['800'], ...pack.books['1200']);
+  coursePack = pack;
+}
+try {
+  const savedPack = localStorage.getItem(coursePackKey);
+  if (savedPack) applyCoursePack(JSON.parse(savedPack));
+} catch (error) { console.error('Course pack could not be read', error); }
+let selectedBook = '400';
+let lessonLength = 20;
+let pointsEnabled = localStorage.getItem('vn-points') !== 'off';
+let importMode = 'backup';
+const countOptions = count => [5,10,20].map(n => '<option value="' + n + '"' + (n === count ? ' selected' : '') + '>' + n + ' words</option>').join('');
+const safeCount = (count, fallback = 10) => [5,10,20].includes(Number(count)) ? Number(count) : fallback;
+function togglePoints() {
+  pointsEnabled = !pointsEnabled;
+  localStorage.setItem('vn-points', pointsEnabled ? 'on' : 'off');
+  home();
+}
+function importCoursePack() {
+  importMode = 'courses';
+  if (window.NinjaFiles) window.NinjaFiles.importProgress();
+  else alert('Use the Android app to import your course pack.');
+}
 const accepted = (correct, total) => correct * 5 >= total * 4;
 const attempts = profile => Array.isArray(profile.history) ? profile.history : [];
 const allProfiles = () => Object.values(state.profiles);
@@ -69,7 +122,8 @@ function restoreState(snapshot) {
   }
   for (const [name, profile] of Object.entries(snapshot.profiles)) {
     if (profile?.name !== name || !Array.isArray(profile.history) ||
-        !Number.isInteger(profile.next) || profile.next < 0 || profile.next > units.length * stages.length ||
+        !Number.isInteger(profile.next) || profile.next < 0 || profile.next > baseUnitCount * stages.length ||
+        (profile.bookNext && Object.entries(profile.bookNext).some(([book,next]) => !['800','1200'].includes(book) || !Number.isInteger(next) || next < 0 || next > 16 * stages.length)) ||
         !Number.isFinite(profile.xp) ||
         profile.history.some(item => !item || typeof item.title !== 'string' ||
           !Array.isArray(item.wrong) || item.wrong.some(word => typeof word !== 'string'))) {
@@ -172,10 +226,13 @@ function home() {
     return;
   }
   screen(`<section class="card hero"><h1>Vocabulary Ninja</h1>
-    <p>Word Up 400 · 16 units · 320 entries</p><div id="adventure" class="row"></div></section>
+    <p>Word Up 400 · 800 · 1200</p><p>${units.length} units · ${units.reduce((n,u) => n + u.words.length,0)} vocabulary entries</p><div id="adventure" class="row"></div><div id="courseActions" class="row"></div></section>
     <div class="grid"><section class="card"><h2>Arcade</h2><p>Practice solo or run a class competition on this tablet.</p><div id="arcades" class="row"></div></section>
     <section class="card"><h2>Teacher dashboard</h2><p>Review student progress, mistakes, and class results.</p><div id="teachers"></div></section></div>`, null);
   get('adventure').append(button('Student adventure', () => chooseProfile(adventure), 'primary'));
+  get('courseActions').append(button(pointsEnabled ? 'Points / XP: ON' : 'Points / XP: OFF', togglePoints),
+    button(coursePack ? 'Word Up 800 / 1200 imported' : 'Import Word Up 800 / 1200', importCoursePack));
+  if (!coursePack) get('courseActions').append(document.createTextNode('Choose the Word Up course pack JSON file to activate both new books.'));
   get('arcades').append(button('Individual practice', () => chooseProfile(practiceMenu)),
     button('Class competition', classMenu));
   get('teachers').append(button('Open dashboard', dashboard));
@@ -206,9 +263,9 @@ function chooseProfile(next) {
 }
 
 function badges(student) {
-  const finished = Math.floor(student.next / stages.length);
+  const finished = completeUnits(student);
   const badges = [];
-  if (student.next) badges.push('First stripe');
+  if (totalProgress(student)) badges.push('First stripe');
   if (finished) badges.push('Unit champion');
   if (attempts(student).some(item => item.total >= 10 && item.correct === item.total && item.kind === 'lesson')) badges.push('Flawless round');
   if (student.xp >= 1000) badges.push('1,000 XP');
@@ -219,27 +276,36 @@ function badges(student) {
 
 function adventure() {
   const student = profile();
-  const current = Math.min(units.length - 1, Math.floor(student.next / stages.length));
+  const offset = offsetOf(selectedBook);
+  const next = bookProgress(student, selectedBook);
+  const size = bookSize(selectedBook);
+  const current = offset + Math.min(size - 1, Math.floor(next / stages.length));
   screen(`<h1>${escapeText(student.name)}’s adventure</h1>
-    <p><strong class="mint">${student.xp} XP</strong> · ${Math.floor(student.next / stages.length)} of ${units.length} units complete</p>
+    <p><strong class="mint">${student.xp} XP</strong> · ${Math.floor(next / stages.length)} of ${size} units complete</p>
+    <div class="card row"><label>Book / level <select id="book">${availableBooks().map(book => '<option value="' + book + '"' + (book === selectedBook ? ' selected' : '') + '>Word Up ' + book + '</option>').join('')}</select></label>
+    <label>Words per task <select id="lessonLength">${countOptions(lessonLength)}</select></label><p>Points / XP: ${pointsEnabled ? 'ON' : 'OFF'}</p></div>
     <p>Score at least 80% on each stage to unlock the next stage and unit.</p>
     <p>${badges(student).map(escapeText).join(' · ')}</p><div id="actions" class="row"></div>
     <div id="map"></div>`);
   get('actions').append(button('Review mistakes', () => review(student)), button('Arcade practice', practiceMenu));
+  get('book').onchange = () => { selectedBook = get('book').value; adventure(); };
+  get('lessonLength').onchange = () => { lessonLength = safeCount(get('lessonLength').value,20); };
   units.forEach((unit, index) => {
+    if (bookOf(index) !== selectedBook) return;
     const details = document.createElement('details');
-    const first = index * stages.length;
+    const first = (index - offset) * stages.length;
     details.open = index === current;
-    const status = student.next >= first + stages.length ? ' · Complete' :
-      student.next < first ? ' · Locked' : '';
+    const status = next >= first + stages.length ? ' · Complete' :
+      next < first ? ' · Locked' : '';
     details.innerHTML = `<summary>${escapeText(unitLabel(index) + status)}</summary><div class="row"></div>`;
     stages.forEach((title, stage) => {
       const position = first + stage;
-      const label = (stage + 1) + '. ' + title + (position < student.next ? ' ✓' : '');
-      const action = button(label, () => startLesson(index, stage), position === student.next ? 'primary' : '');
-      action.disabled = position > student.next;
+      const label = (stage + 1) + '. ' + title + (position < next ? ' ✓' : '');
+      const action = button(label, () => startLesson(index, stage), position === next ? 'primary' : '');
+      action.disabled = position > next;
       details.lastElementChild.append(action);
     });
+    if (unit.sentences) details.lastElementChild.append(button('Sentence practice', () => startLesson(index, 5)));
     get('map').append(details);
   });
 }
@@ -270,11 +336,16 @@ function lessonQuestion(entry, bank, stage) {
 }
 
 function startLesson(unit, stage, practiceWords) {
-  if (!practiceWords && unit * stages.length + stage > profile().next) return;
   const student = profile();
-  const entries = shuffle(practiceWords || units[unit].words);
+  const book = bookOf(unit);
+  const sentence = stage === 5;
+  const step = (unit - offsetOf(book)) * stages.length + stage;
+  if (!sentence && !practiceWords && step > bookProgress(student, book)) return;
+  const earnsPoints = pointsEnabled;
+  const pool = practiceWords || (sentence ? units[unit].sentences : units[unit].words);
+  const entries = shuffle(pool || []).slice(0, lessonLength);
   if (!entries.length) return;
-  const title = practiceWords ? 'Mistake review' : stages[stage];
+  const title = sentence ? 'Sentence practice' : practiceWords ? 'Mistake review' : stages[stage];
   const parent = practiceWords ? () => review(student) : adventure;
   const wrong = [];
   let position = 0;
@@ -283,7 +354,10 @@ function startLesson(unit, stage, practiceWords) {
 
   function draw() {
     const entry = entries[position];
-    const question = lessonQuestion(entry, units[unit].words, stage);
+    const question = sentence ? {
+      prompt: entry.en, part: entry.ko, correct: entry.word,
+      options: shuffle([entry.word, ...shuffle([...new Set(units[unit].sentences.map(q => q.word))].filter(w => w !== entry.word)).slice(0,3)])
+    } : lessonQuestion(entry, units[unit].words, stage);
     screen(`<section class="card question"><p>${escapeText(unitLabel(unit))} · ${escapeText(title)}</p>
       <progress value="${position}" max="${entries.length}"></progress><p>Word ${position + 1} of ${entries.length}</p>
       <h1>${escapeText(question.prompt)}</h1><p>${escapeText(question.part)}${stage === 4 ? ' · ' + escapeText(entry[1]) : ''}</p>
@@ -307,10 +381,10 @@ function startLesson(unit, stage, practiceWords) {
       answered = true;
       const ok = normalize(value) === normalize(question.correct);
       if (ok) correct++;
-      else wrong.push(entry[0]);
+      else wrong.push(sentence ? entry.word : entry[0]);
       tone(ok ? 'correct' : 'wrong');
       for (const control of get('answers').querySelectorAll('button,input')) control.disabled = true;
-      get('feedback').textContent = ok ? 'Correct!' : 'Correct answer: ' + question.correct;
+      get('feedback').textContent = ok ? (earnsPoints ? 'Correct! +10 XP' : 'Correct!') : 'Correct answer: ' + question.correct;
       get('feedback').className = 'feedback ' + (ok ? 'mint' : 'bad');
       const last = position + 1 === entries.length;
       get('continue').append(button(last ? 'See results' : 'Next word', () => {
@@ -323,19 +397,18 @@ function startLesson(unit, stage, practiceWords) {
 
   function finish() {
     const passes = accepted(correct, entries.length);
-    const position = unit * stages.length + stage;
-    const advance = !practiceWords && passes && position === student.next;
-    const earned = correct * 10;
+    const advance = !sentence && !practiceWords && passes && step === bookProgress(student, book);
+    const earned = earnsPoints ? correct * 10 : 0;
     student.xp += earned;
     student.history.push({
       unit, title, correct, total: entries.length, wrong,
-      kind: practiceWords ? 'review' : 'lesson', date: Date.now()
+      kind: sentence ? 'sentence' : practiceWords ? 'review' : 'lesson', date: Date.now(), xp: earned
     });
-    if (advance) student.next++;
+    if (advance) advanceBook(student, book);
     save();
     tone(passes ? 'win' : 'wrong');
     screen(`<section class="card"><h1>${correct} / ${entries.length}</h1>
-      <p>${passes ? 'Passed' : 'Below 80%'} · +${earned} XP</p>
+      <p>${passes ? 'Passed' : 'Below 80%'}${earnsPoints ? ' · +' + earned + ' XP' : ' · Points off'}</p>
       <p>${advance ? ((stage === stages.length - 1) ? 'Unit complete.' : 'Next stage unlocked.') : ''}</p>
       <p>${wrong.length ? 'Review: ' + wrong.map(escapeText).join(', ') : 'Every word correct!'}</p>
       <div id="actions" class="row"></div></section>`, parent);
@@ -372,6 +445,7 @@ function renderMistakes(container, student, interactive) {
       return `<li><strong>${escapeText(word)}</strong>${entry ? ' · ' + escapeText(entry[1]) + ' · ' + escapeText(entry[2]) : ''} · missed ${times}</li>`;
     }).join('')}</ul>`;
     if (interactive && entries.length) card.append(button('Practice these words', () => startLesson(unit, 0, entries)));
+    if (interactive && units[unit].sentences && units[unit].sentences.some(q => words.has(q.word))) card.append(button('Practice sentences', () => startLesson(unit, 5, units[unit].sentences.filter(q => words.has(q.word)))));
     container.append(card);
   }
 }
@@ -389,31 +463,34 @@ function practiceMenu() {
   screen(`<h1>Individual practice</h1><p>${escapeText(profile().name)} · ${profile().xp} XP</p>
     <form id="settings" class="card"><label>Vocabulary unit <select id="unit">${unitOptions()}</select></label>
     <label>Arcade game <select id="game">${gameOptions()}</select></label>
+    <label>Words per task <select id="roundCount">${countOptions(10)}</select></label>
     <button class="primary">Continue</button></form>`, adventure);
   get('settings').onsubmit = event => {
     event.preventDefault();
-    practiceReady(Number(get('unit').value), Number(get('game').value));
+    practiceReady(Number(get('unit').value), Number(get('game').value), safeCount(get('roundCount').value));
   };
 }
 
-function practiceReady(unit, game) {
+function practiceReady(unit, game, count = 10) {
+  const earnsPoints = pointsEnabled;
   screen(`<section class="card"><h1>${escapeText(arcadeGames[game].name)}</h1>
     <p>${escapeText(unitLabel(unit))}</p><p>${escapeText(arcadeGames[game].instructions)}</p>
-    <p>10 rounds. Correct answers earn 100 points, plus a speed bonus. Each arcade hit costs 10 points.</p>
+    <p>${count} rounds. Correct answers earn 100 game points, plus a speed bonus. Each arcade hit costs 10 game points. Student XP: ${earnsPoints ? 'on' : 'off'}.</p>
     <div id="actions"></div></section>`, practiceMenu);
   get('actions').append(button('Start practice', () =>
     playArcade(unit, game, seedNow(), practiceMenu, result => {
-      recordArcade(profile(), unit, game, result);
+      recordArcade(profile(), unit, game, result, earnsPoints);
       save();
-      arcadeResult(result, () => practiceReady(unit, game), 'Play again', practiceMenu);
-    }), 'primary'));
+      arcadeResult(result, () => practiceReady(unit, game, count), 'Play again', practiceMenu);
+    }, count), 'primary'));
 }
 
-function recordArcade(student, unit, game, result) {
-  student.xp += result.correct * 10;
+function recordArcade(student, unit, game, result, earnsPoints = pointsEnabled) {
+  const earned = earnsPoints ? result.correct * 10 : 0;
+  student.xp += earned;
   student.history.push({
     unit, title: arcadeGames[game].name, correct: result.correct, total: result.total,
-    points: result.points, wrong: result.wrong, kind: 'arcade', date: Date.now()
+    points: result.points, xp: earned, wrong: result.wrong, kind: 'arcade', date: Date.now()
   });
 }
 
@@ -422,6 +499,7 @@ function classMenu() {
     <div id="resume" class="row"></div><form id="classForm" class="card">
     <label>Vocabulary unit <select id="unit">${unitOptions()}</select></label>
     <label>Arcade game <select id="game">${gameOptions()}</select></label>
+    <label>Words per task <select id="roundCount">${countOptions(10)}</select></label>
     <fieldset><legend>Choose at least two students</legend><div id="roster"></div></fieldset>
     <div class="row"><button class="primary">Set up competition</button></div>
     <p id="classError" class="bad" role="alert"></p></form><div id="register" class="row"></div>`);
@@ -445,7 +523,7 @@ function classMenu() {
     }
     if (competition && !confirm('Replace the current competition? Completed student attempts stay saved.')) return;
     competition = { unit: Number(get('unit').value), game: Number(get('game').value),
-      names, seed: seedNow(), results: [], date: Date.now() };
+      names, count: safeCount(get('roundCount').value), earnsPoints: pointsEnabled, seed: seedNow(), results: [], date: Date.now() };
     state.competition = competition;
     save();
     classTurn();
@@ -460,10 +538,10 @@ function classTurn() {
     <p>Player ${meet.results.length + 1} of ${meet.names.length} · ${escapeText(unitLabel(meet.unit))}</p>
     <h2>${escapeText(arcadeGames[meet.game].name)}</h2>
     <p>${escapeText(arcadeGames[meet.game].instructions)}</p>
-    <p>10 rounds. Highest points wins. Faster total time breaks a tie.</p><div id="actions"></div></section>`, classMenu);
+    <p>${safeCount(meet.count)} rounds. Highest game points wins. Faster total time breaks a tie.</p><div id="actions"></div></section>`, classMenu);
   get('actions').append(button('Start turn', () => playArcade(meet.unit, meet.game, meet.seed, classTurn, result => {
     const last = meet.results.length + 1 === meet.names.length;
-    recordArcade(state.profiles[name], meet.unit, meet.game, result);
+    recordArcade(state.profiles[name], meet.unit, meet.game, result, meet.earnsPoints !== false);
     meet.results.push({ name, ...result });
     if (last) {
       state.competitions.push(meet);
@@ -472,13 +550,13 @@ function classTurn() {
     save();
     arcadeResult(result, last ? () => rankings(meet, classMenu) : classTurn,
       last ? 'Class rankings' : 'Next student', classMenu);
-  }), 'primary'));
+  }, safeCount(meet.count)), 'primary'));
 }
 
-function playArcade(unit, game, seed, parent, done) {
+function playArcade(unit, game, seed, parent, done, count = 10) {
   const random = randomFrom(seed);
   const bank = units[unit].words;
-  const questions = shuffle(bank, random).slice(0, 10).map(entry => {
+  const questions = shuffle(bank, random).slice(0, safeCount(count)).map(entry => {
     const wrong = [...new Set(bank.map(word => word[0]))].filter(word => word !== entry[0]);
     const options = shuffle([entry[0], ...shuffle(wrong, random).slice(0, 3)], random);
     return { entry, options, answer: options.indexOf(entry[0]), seed: (random() * 4294967296) >>> 0 };
@@ -523,11 +601,11 @@ function dashboard() {
   if (!allProfiles().length) get('students').innerHTML = '<p>No student profiles yet.</p>';
   for (const student of allProfiles()) {
     const details = document.createElement('details');
-    const progress = Math.floor(student.next / stages.length);
+    const progress = completeUnits(student);
     const lessonPasses = student.history.filter(item => item.total && item.kind === 'lesson' &&
       accepted(item.correct, item.total)).length;
     details.innerHTML = `<summary>${escapeText(student.name)} · ${progress}/${units.length} units · ${student.xp} XP</summary>
-      <p>${student.next}/${units.length * stages.length} stages · ${lessonPasses} passing lesson attempts · ${student.history.length} activity records</p>
+      <p>${totalProgress(student)}/${units.length * stages.length} stages · ${lessonPasses} passing lesson attempts · ${student.history.length} activity records</p>
       <p>Achievements: ${escapeText(badges(student).join(' · ') || 'None yet')}</p><h3>Mistakes by unit</h3>
       <div class="mistakes"></div><h3>Activity history</h3>
       <ul>${student.history.slice().reverse().map(item =>
@@ -544,10 +622,11 @@ function dashboard() {
 }
 
 function exportBackup() {
-  if (window.NinjaFiles) window.NinjaFiles.exportProgress(JSON.stringify(state));
+  if (window.NinjaFiles) window.NinjaFiles.exportProgress(JSON.stringify({...state, coursePack}));
 }
 
 function importBackup() {
+  importMode = 'backup';
   if (window.NinjaFiles && confirm('Restore a backup? It replaces the student progress and class results on this device.')) {
     window.NinjaFiles.importProgress();
   }
@@ -556,6 +635,18 @@ function importBackup() {
 window.receiveProgressBackup = raw => {
   try {
     const snapshot = JSON.parse(raw);
+    if (snapshot && snapshot.kind === 'vocabulary-ninja-course-pack') {
+      applyCoursePack(snapshot);
+      localStorage.setItem(coursePackKey, JSON.stringify(snapshot));
+      home();
+      alert('Word Up 800 and 1200 are ready. Existing student records are unchanged.');
+      return;
+    }
+    if (importMode === 'courses') throw Error('Select a course pack JSON file');
+    if (snapshot && snapshot.coursePack) {
+      applyCoursePack(snapshot.coursePack);
+      localStorage.setItem(coursePackKey, JSON.stringify(snapshot.coursePack));
+    }
     const restored = snapshot?.version === 1 ? restoreState(snapshot) :
       { version: 1, profiles: loadLegacyProfiles(snapshot.vn2, snapshot.records),
         competitions: [], competition: null };
@@ -566,7 +657,7 @@ window.receiveProgressBackup = raw => {
     dashboard();
   } catch (error) {
     console.error(error);
-    alert('The backup could not be restored. Existing progress is unchanged.');
+    alert('The selected file could not be imported. Existing student progress is unchanged.');
   }
 };
 
