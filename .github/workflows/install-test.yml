@@ -1,0 +1,35 @@
+name: Build Vocabulary Ninja 4 installation test
+on:
+  push:
+    branches: [v4-install-recovery]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: node tools/arcade-smoke.cjs
+      - name: Build signed installation test
+        run: |
+          gradle :app:assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk VocabularyNinja4-Test.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs VocabularyNinja4-Test.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging VocabularyNinja4-Test.apk | head -n 12
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VocabularyNinja4-Test
+          path: VocabularyNinja4-Test.apk
+      - name: Publish side-by-side test APK
+        run: |
+          gh release create v4.0-install-test VocabularyNinja4-Test.apk --target "$GITHUB_SHA" --title "Vocabulary Ninja 4.0 - Installation Test" --notes "Temporary debug-signed test APK with a separate Android package. It does not replace the original app or automatically share its student data. Not the permanent update; original signing key required for that. Use Teacher dashboard backup and restore if needed." --latest=false || gh release upload v4.0-install-test VocabularyNinja4-Test.apk --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
